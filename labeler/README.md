@@ -15,8 +15,13 @@ Data: the `labeler_data/` folder made by `scripts/organisms_workstation.sh`
 - With **nothing selected**, a group key labels **every unlabeled image** in the cluster. So: label the odd ones
   out first, then press the cluster's main group once.
 - Finer group, species and note (bottom bar) are applied to whatever you label next, then cleared.
+- **Undo:** Ctrl+Z (Cmd+Z) or the Undo button reverses your last action, as many steps back as you like within
+  the session. It leaves alone any image someone else has changed since.
+- **Remove a label:** select the images and press Del (or "Remove label").
+- **Labels are shared.** Everyone sees everyone's labels (the page checks for new ones every 20 s and whenever you
+  open a cluster); a name under a label shows who set it. Anyone can change any label: select it and press a
+  group key. The sheet keeps every change, so earlier labels can always be recovered.
 - Double-click an image to enlarge it. **A** select all, **U** select unlabeled, **Esc** clear, **N** next cluster.
-- Relabeling is just labeling again; the newest label wins.
 
 ## Option A: Google Apps Script (shared, live; recommended for 3+ labelers)
 
@@ -34,13 +39,20 @@ One-time setup by Jeremy (~15 minutes):
 6. Send the web-app URL to the labelers. Each person types their name once (top bar); it is stored in their
    browser and on every label row.
 
-Labels go to a Google Sheet, "CPICS organism group labels", created in your Drive on first save (one row per
-label; the newest row per labeler + object wins). Because the app runs as you, labelers do not need access to
+Labels go to a Google Sheet, "CPICS organism group labels", created in your Drive on first save. The `labels`
+tab is a log: one row per change (`action` = label, remove or undo; `labeled_by` = who the label is credited to;
+`changed_by` = who made the change). The newest row per object is its current label; a blank `group` means no
+label. Because the app runs as you, labelers do not need access to
 the Drive folder or the sheet. If the sheet cannot be reached, labels wait in the labeler's browser and are sent
 when it is back.
 
-To update the page later: edit the `Index` file in the Apps Script project → **Deploy → Manage deployments →
-Edit → New version**.
+To update the page later: paste the new `Code.gs` (put your folder ID back into `DATA_FOLDER_ID`) and `Index` into the Apps Script project, then **Deploy →
+Manage deployments → Edit (pencil) → Version: New version → Deploy**. The web-app URL stays the same.
+
+**Start labeling over:** in the Apps Script editor choose `resetLabels` in the function menu and press **Run**.
+The current `labels` tab is renamed `archive_<date>` (kept, not deleted), a new empty one is made, and every open
+labeler page clears itself within ~20 seconds. Updating from the first version of the labeler does this
+automatically (its sheet has different columns).
 
 ## Option B: offline (no accounts; fine for 1–2 labelers)
 

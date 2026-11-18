@@ -1,14 +1,17 @@
 /**
- * CPICS organism-group labeler: Google Apps Script back end.
- * Serves Index.html, reads the image clusters from a Drive folder and appends labels to a Google Sheet.
- * Setup: see README.md (copy this file and Index.html into a new Apps Script project, set DATA_FOLDER_ID, deploy).
+ * CPICS organism-group labeler: Google Apps Script back end (v2: shared labels, undo, reset).
+ * Serves Index.html, reads the image clusters from a Drive folder and keeps an append-only log of label changes
+ * in a Google Sheet. The newest row per object is its current label (group blank = label removed), so nothing is
+ * ever overwritten in the sheet and every change can be traced.
+ * Setup: see README.md. To start labeling over: run resetLabels() from the editor (it archives, never deletes).
  */
 const CONFIG = {
   DATA_FOLDER_ID: 'PASTE_THE_DRIVE_FOLDER_ID_OF_labeler_data_HERE',  // folder holding manifest.json and clusters/
   SHEET_ID: '',  // leave blank: a sheet "CPICS organism group labels" is created in your Drive on first use
 };
-const HEAD = ['saved_at', 'labeler', 'object_id', 'roi_id', 'cruise', 'cluster', 'group', 'group2', 'species',
-              'note', 'expert_flag', 'labeled_at', 'account'];
+const HEAD = ['saved_at', 'action', 'object_id', 'roi_id', 'cruise', 'cluster', 'group', 'group2', 'species',
+              'note', 'expert_flag', 'labeled_by', 'changed_by', 'labeled_at', 'account'];
+const SHEET = 'labels';
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Index')
@@ -40,54 +43,98 @@ function whoAmI() {
   try { return Session.getActiveUser().getEmail() || ''; } catch (e) { return ''; }
 }
 
-function sheet_() {
+function book_() {
   const props = PropertiesService.getScriptProperties();
   const id = CONFIG.SHEET_ID || props.getProperty('SHEET_ID');
-  let ss;
-  if (id) {
-    ss = SpreadsheetApp.openById(id);
-  } else {
-    ss = SpreadsheetApp.create('CPICS organism group labels');
-    props.setProperty('SHEET_ID', ss.getId());
+  if (id) return SpreadsheetApp.openById(id);
+  const ss = SpreadsheetApp.create('CPICS organism group labels');
+  props.setProperty('SHEET_ID', ss.getId());
+  return ss;
+}
+
+/** Labeling generation. Changes on reset; browsers that see a new value drop their local copy. */
+function epoch_() {
+  const props = PropertiesService.getScriptProperties();
+  let e = props.getProperty('EPOCH');
+  if (!e) { e = String(Date.now()); props.setProperty('EPOCH', e); }
+  return e;
+}
+
+function archive_(ss, sh) {
+  const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+  sh.setName('archive_' + stamp);
+}
+
+function sheet_() {
+  const ss = book_();
+  let sh = ss.getSheetByName(SHEET);
+  // a sheet from the first version of the labeler has different columns: archive it and start a new one
+  if (sh && sh.getLastColumn() > 0 && sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].join('|') !== HEAD.join('|')) {
+    archive_(ss, sh);
+    PropertiesService.getScriptProperties().setProperty('EPOCH', String(Date.now()));
+    sh = null;
   }
-  let sh = ss.getSheetByName('labels');
   if (!sh) {
-    sh = ss.insertSheet('labels');
+    sh = ss.insertSheet(SHEET, 0);
     sh.appendRow(HEAD);
     sh.setFrozenRows(1);
   }
   return sh;
 }
 
-/** Append label rows. Rows are never edited: the newest row per labeler + object wins. */
+/** Append label changes. Returns {epoch, last} as JSON text. */
 function saveLabels(rows) {
-  if (!rows || !rows.length) return 0;
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     const sh = sheet_();
-    const acct = whoAmI();
-    const vals = rows.map(r => [new Date(), String(r.labeler || ''), String(r.id || ''), String(r.roi || ''),
-      String(r.cruise || ''), Number(r.cluster) || '', String(r.group || ''), String(r.group2 || ''),
-      String(r.species || ''), String(r.note || ''), !!r.flag, String(r.at || ''), acct]);
-    sh.getRange(sh.getLastRow() + 1, 1, vals.length, HEAD.length).setValues(vals);
-    return vals.length;
+    if (rows && rows.length) {
+      const acct = whoAmI();
+      const vals = rows.map(r => [new Date(), String(r.action || 'label'), String(r.id || ''), String(r.roi || ''),
+        String(r.cruise || ''), Number(r.cluster) || '', String(r.group || ''), String(r.group2 || ''),
+        String(r.species || ''), String(r.note || ''), !!r.flag, String(r.labeler || ''), String(r.editor || ''),
+        String(r.at || ''), acct]);
+      sh.getRange(sh.getLastRow() + 1, 1, vals.length, HEAD.length).setValues(vals);
+    }
+    return JSON.stringify({epoch: epoch_(), last: sh.getLastRow() - 1});
   } finally {
     lock.releaseLock();
   }
 }
 
-/** Latest label per object for one labeler (or everyone when labeler is blank), as JSON text. */
-function getLabels(labeler) {
+/** Label rows after row number `from` (0 = all), oldest first, as JSON text {epoch, last, rows}. */
+function getChanges(from) {
   const sh = sheet_();
-  const n = sh.getLastRow();
-  if (n < 2) return '[]';
-  const v = sh.getRange(2, 1, n - 1, HEAD.length).getValues();
-  const out = {};
-  for (const r of v) {
-    if (labeler && r[1] !== labeler) continue;
-    out[r[1] + '|' + r[2]] = {labeler: r[1], id: r[2], roi: r[3], cruise: r[4], cluster: r[5], group: r[6],
-      group2: r[7], species: r[8], note: r[9], flag: r[10], at: r[11]};
+  const last = sh.getLastRow() - 1;            // data rows (row 1 is the header)
+  const start = Math.max(0, Number(from) || 0);
+  const rows = [];
+  if (last > start) {
+    const v = sh.getRange(start + 2, 1, last - start, HEAD.length).getValues();
+    for (const r of v) {
+      rows.push({action: r[1], id: String(r[2]), roi: String(r[3]), cruise: String(r[4]), cluster: Number(r[5]) || 0,
+        group: String(r[6] || ''), group2: String(r[7] || ''), species: String(r[8] || ''), note: String(r[9] || ''),
+        flag: r[10] === true, labeler: String(r[11] || ''), editor: String(r[12] || ''), at: String(r[13] || '')});
+    }
   }
-  return JSON.stringify(Object.values(out));
+  return JSON.stringify({epoch: epoch_(), last: Math.max(last, 0), rows: rows});
+}
+
+/**
+ * Start labeling over. Run this from the Apps Script editor (select resetLabels, press Run).
+ * The current "labels" sheet is renamed archive_<date> (kept, not deleted), a new empty one is made, and every
+ * open labeler page clears its local copy within ~20 seconds.
+ */
+function resetLabels() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = book_();
+    const sh = ss.getSheetByName(SHEET);
+    if (sh) archive_(ss, sh);
+    PropertiesService.getScriptProperties().setProperty('EPOCH', String(Date.now()));
+    sheet_();
+    Logger.log('Labels reset. Old labels kept in ' + ss.getUrl());
+  } finally {
+    lock.releaseLock();
+  }
 }
