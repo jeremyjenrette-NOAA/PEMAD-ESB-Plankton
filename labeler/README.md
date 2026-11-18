@@ -47,7 +47,7 @@ Edit → New version**.
 1. Copy `Index.html` into the `labeler_data` folder as `index.html`.
 2. In that folder run `python3 -m http.server 8000` and open <http://localhost:8000> (opening the file directly
    does not work: browsers block it from reading the cluster files).
-3. Labels are saved in that browser. When done, press **Export my labels (CSV)** and send the CSV to Jeremy.
+3. Labels are saved in that browser. When done, press **Export labels (CSV)** and send the CSV to Jeremy.
 
 ## After labeling
 
