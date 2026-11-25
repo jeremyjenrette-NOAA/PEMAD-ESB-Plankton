@@ -34,6 +34,7 @@ are optional (fill them only when sure). Draft list, open to edits by Jordan and
 | Other organism | (note what it is) |
 | Unsure organism | an organism, group unknown |
 | Not an organism | sends the object back to triage |
+| Organism needs box | an organism is present but small in the ROI or sharing it with other objects; to be boxed before grouping (added Nov 25, 2026) |
 
 ## Change log
 

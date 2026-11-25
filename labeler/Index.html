@@ -11,7 +11,7 @@
   --bg:#eef1f4; --surface:#fff; --line:#d5dbe2; --fg:#16202b; --muted:#5a6776; --accent:#1f6f8b; --accent-ink:#fff;
   --sel:#e0a100; --ok:#1a8a5a; --warn:#b5531f; --stage:#000;
   --g-crustacean:#c0532d; --g-gelatinous:#2f86b8; --g-worm_like:#a8741a; --g-fish_like:#7a4fb8;
-  --g-protozoan:#1a8a5a; --g-phyto_colonial:#5e8f1f; --g-other_organism:#8a5a7a; --g-unsure_organism:#6b7785; --g-not_organism:#3a3f46;
+  --g-protozoan:#1a8a5a; --g-phyto_colonial:#5e8f1f; --g-other_organism:#8a5a7a; --g-unsure_organism:#6b7785; --g-not_organism:#3a3f46; --g-needs_box:#b8860b;
   --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
   color-scheme:light;
 }
@@ -145,6 +145,7 @@ const GROUPS = [
   {key:'7', id:'other_organism', name:'Other organism', sub:[]},
   {key:'8', id:'unsure_organism', name:'Unsure organism', sub:[]},
   {key:'9', id:'not_organism', name:'Not an organism', sub:['marine snow','ring/bubble','artifact','unidentifiable']},
+  {key:'0', id:'needs_box', name:'Organism needs box', sub:[]},
 ];
 const G = Object.fromEntries(GROUPS.map(g => [g.id, g]));
 const $ = id => document.getElementById(id);
@@ -240,7 +241,7 @@ function clickTile(i, e){
 function paintSel(){ document.querySelectorAll('#grid .tile').forEach((b, i) => { const on = !!items[i] && sel.has(items[i].id); b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }); }
 function updateHint(){
   const n = sel.size, unl = items.filter(it => !labelOf(it.id)).length;
-  $('hint').innerHTML = n ? `<b>${n} selected.</b> Press a group key (1–9) to label them (this replaces any existing label), or <b>Del</b> to remove their labels.`
+  $('hint').innerHTML = n ? `<b>${n} selected.</b> Press a group key (1–9, 0) to label them (this replaces any existing label), or <b>Del</b> to remove their labels.`
     : `<b>Nothing selected:</b> a group key labels the <b>${unl} unlabeled</b> images in this cluster. Select the odd ones out first (click, Shift-click for a range). Made a mistake? <b>Ctrl+Z</b> undoes your last action.`;
   $('undo').disabled = !undoStack.length;
 }

@@ -11,7 +11,8 @@ Data: the `labeler_data/` folder made by `scripts/organisms_workstation.sh`
 ## How labeling works
 
 - Each cluster shows ~45 similar-looking images. A white dot marks objects a person already called an organism.
-- Click images to select them (Shift-click for a range), then press a group key **1–9**.
+- Click images to select them (Shift-click for a range), then press a group key **1–9**, or **0** for *Organism needs box* (an organism is there but it is small or
+  shares the frame, so it should get a box before it can be grouped).
 - With **nothing selected**, a group key labels **every unlabeled image** in the cluster. So: label the odd ones
   out first, then press the cluster's main group once.
 - Finer group, species and note (bottom bar) are applied to whatever you label next, then cleared.
