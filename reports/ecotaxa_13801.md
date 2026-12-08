@@ -90,11 +90,11 @@ five classes is a direct guide for deciding when a "stick" can be given a group.
 | Option | Cost | What it gives | Status |
 |---|---|---|---|
 | A. Reference gallery: 6 validated images per class, spread across cruise dates, each linked to EcoTaxa | ~150 images, ~10 MB, 2 min | Visual examples for labelers and for settling rules (stick_like, marine snow vs organism) | **Prototyped** |
-| B. Few-shot prototypes: embed 50–100 validated images per class with our BioCLIP / DINOv2 (`cpics.embed`), average them per labeler group | ~2,500 images, ~150 MB; GPU minutes on the workstation | Per-group centroids in *our* feature space. Use nearest-centroid or kNN suggestions in place of, or alongside, the BioCLIP text prompts | Next step; needs a go-ahead for the download |
+| B. Few-shot prototypes: embed up to 100 validated images per class with our BioCLIP / DINOv2 (`cpics.embed`), average them per labeler group | ~2,500 images, ~150 MB; GPU minutes on the workstation | Per-group centroids in *our* feature space. Use nearest-centroid or kNN suggestions in place of, or alongside, the BioCLIP text prompts | **Prototyped** (section 4) |
 | C. Bulk export and fine-tuning: all ~24k validated images as extra training data | ~1.5 GB; export probably needs a login | A trained classifier head | Only if B helps |
 | D. EcoTaxa server-side deep features | none | not exposed for this project | Not available |
 
-**Recommendation: A now (done), then B.** The CPICS images come from a similar instrument and region,
+**Recommendation: A and B (both done).** The CPICS images come from a similar instrument and region,
 so image prototypes should beat text prompts such as "a photo of Copepoda", especially for diatoms, Trichodesmium and
 faecal pellets. Test B on clusters we have already labelled before it pre-fills anything.
 
@@ -111,16 +111,57 @@ allows it. It is sorted by our group and finer group, and every image links back
 `gallery.csv` lists the object id, original id, date, depth and file. A spot check of faecal pellet, Proboscia,
 Decapoda, Echinodermata, Trichodesmium and Neocalyptrella matched their classes.
 
-## 4. Next steps
+## 4. Results for B: BioCLIP image prototypes vs. text prompts (Dec 8, 2026)
 
-1. Look through `gallery.html` and confirm or fix the mapping in `MAPPING` (`scripts/ecotaxa_13801.py`). The
-   uncertain rows are Bacillariophyta (mixed), faecal pellet → marine snow, Decapoda → crustacean larva, and
-   Echinodermata/Pteropoda → other_organism.
+Reference set: 2,275 validated images (up to 100 per class, 26 classes, ~100 MB, Dec 2022 to Jan 2025), from
+`python scripts/ecotaxa_13801.py gallery --per-class 100 --name refset`. Our pool is the 8,619 labeler
+thumbnails (320 px) in `data/cpics_ml/organisms/labeler_data`, so no full ROIs or VM were needed. Embedding ran
+with BioCLIP on an Apple-silicon Mac (MPS): about 2.5 min for the pool and under 1 min for the reference set.
+
+```bash
+python -m cpics.ecotaxa_protos embed-ref  --model bioclip
+python -m cpics.ecotaxa_protos embed-pool --model bioclip
+python -m cpics.ecotaxa_protos eval       --model bioclip   # -> data/ecotaxa/13801/proto_bioclip_{eval.json,pool.csv}
+```
+
+**Held-out test on EcoTaxa:** 5 folds, split by cruise month, so the test images come from cruises the reference
+set did not include. The score is at our group level.
+
+| Method | Accuracy | Balanced acc. | Crust. | Gelat. | Not org. | Other org. | Phyto | Protozoan | Worm |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **kNN on image embeddings (k=10)** | **0.73** | **0.66** | 0.77 | 0.62 | 0.42 | 0.50 | 0.88 | 0.81 | 0.63 |
+| Nearest class centroid | 0.71 | 0.62 | 0.72 | 0.54 | 0.47 | 0.47 | 0.86 | 0.63 | 0.69 |
+| BioCLIP text prompts (what the labeler uses now) | 0.17 | 0.23 | 0.23 | 0.31 | 0.00 | 0.00 | 0.15 | 0.82 | 0.11 |
+
+The text prompts send most CPICS images to *protozoan*, and the same bias appears in our pool: 4,545 of 8,619
+objects get a protozoan zero-shot suggestion. Image prototypes are far better on CPICS images.
+
+**On our pool:** there are no human group labels yet, so this is not scored.
+- kNN suggestions by group: phyto_colonial 5,168, not_organism 1,030, crustacean 961, other_organism 564,
+  worm_like 416, gelatinous 321, protozoan 159. They agree with the zero-shot suggestion for only 15% of objects.
+- The vote share is low (median 0.30). Only 9% of objects get a vote share of 0.6 or more, which points to a
+  domain gap: many of our images are blurrier or more amorphous than EcoTaxa's validated set.
+- With nearest-centroid, "Neoceratium" took 33% of the pool, mostly blurry blobs and marine snow. kNN cuts that
+  to 9%, so kNN is now the default.
+- A visual check of 48 random pool objects found good calls for copepods, chaetognaths, rings/bubbles, decapod
+  larvae and rod-shaped diatoms. Blurry blobs and marine snow were often called phytoplankton.
+
+So the prototypes look like a clear upgrade over the text prompts. How far they can be trusted on our images has to
+be measured on human labels before they pre-fill anything.
+
+## 5. Next steps
+
+1. ~~Confirm the mapping~~: confirmed Dec 8, 2026, including the uncertain rows (Bacillariophyta mixed, faecal
+   pellet → marine snow, Decapoda → crustacean larva, Echinodermata/Pteropoda → other_organism).
 2. Decide whether the gallery (or a 2–3 image subset per group) goes into the labeler as a "show examples" panel,
    or into the Quick Guide. Check reuse terms with the project contact first.
-3. Approve option B: about 100 validated images per class (~150 MB), embedded on the workstation with
-   `cpics.embed`, giving group centroids. Then measure agreement with our existing human labels against the BioCLIP
-   zero-shot suggestions.
-4. Look for other public CPICS projects on EcoTaxa that could fill fish_like, ctenophore, salp/doliolid and
+3. Export the labeler's group labels (the Google Sheet "CPICS organism group labels" as CSV) to
+   `labels/organism_groups/`. Then rerun `python -m cpics.ecotaxa_protos eval`, which scores kNN and zero-shot
+   against them and suggests a vote-share threshold.
+4. If the kNN suggestions beat zero-shot on our labels, write `proto_l1`/`proto_class` into the labeler's
+   `sug`/`sug2` (in `cpics.organisms package`), showing them only above the threshold. Our own labelled
+   images can join the reference set to close the domain gap. Adding a blurry or marine-snow reference class would
+   also stop blobs being called phytoplankton. Run DINOv2 (`--model dinov2`) as a comparison.
+5. Look for other public CPICS projects on EcoTaxa that could fill fish_like, ctenophore, salp/doliolid and
    cladoceran. Project 13801's classifier lists base project 9989 (`SFER_SEMBON_CPICS_manual`), which can also be
    read anonymously: 11,464 objects, only 19% validated. Running `--project 9989 classes` is the cheapest next look.

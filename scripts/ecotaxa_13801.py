@@ -3,6 +3,7 @@ SFER_SEMBON_CPICS_deep_features) and map its classes to our labeler groups.
 
     python scripts/ecotaxa_13801.py classes                 # class table + group mapping (30 small API calls)
     python scripts/ecotaxa_13801.py gallery --per-class 6   # N validated images per class + gallery.html
+    python scripts/ecotaxa_13801.py gallery --per-class 100 --name refset   # reference set for prototypes (~150 MB)
 
 No login: project 13801 is readable anonymously. Requests use a generic user agent and pause between calls.
 Outputs go to data/ecotaxa/<project>/ (git-ignored): classes.csv, gallery/<taxon_id>/*.png, gallery.csv,
@@ -133,7 +134,7 @@ def cmd_gallery(args):
             if by_sample[s]:
                 picks.append((s, *by_sample[s].pop()))
             i += 1
-        gdir = d / "gallery" / tid
+        gdir = d / args.name / tid
         gdir.mkdir(parents=True, exist_ok=True)
         for sid, oid, orig, fname, depth in picks:
             dest = gdir / f"{oid}.png"
@@ -144,12 +145,13 @@ def cmd_gallery(args):
                             file=str(dest.relative_to(d)),
                             url=f"https://ecotaxa.obs-vlfr.fr/prj/{p}?objectid={oid}"))
         print(f"{c['name'][:30]:30} {len(picks)} images from {len(samples)} dates")
-    with open(d / "gallery.csv", "w", newline="") as f:
+    with open(d / f"{args.name}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(gal[0]))
         w.writeheader()
         w.writerows(gal)
-    write_html(d, p, classes, gal)
-    print(f"{len(gal)} images -> {d / 'gallery.html'}")
+    if args.name == "gallery":
+        write_html(d, p, classes, gal)
+    print(f"{len(gal)} images -> {d / args.name}")
 
 
 def write_html(d, p, classes, gal):
@@ -182,6 +184,7 @@ def main():
     ap.add_argument("--per-class", type=int, default=6)
     ap.add_argument("--min-validated", type=int, default=10, help="skip classes with fewer validated objects")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--name", default="gallery", help="output folder/csv name; the HTML page is written only for 'gallery'")
     args = ap.parse_args()
     {"classes": cmd_classes, "gallery": cmd_gallery}[args.step](args)
 
