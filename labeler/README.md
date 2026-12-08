@@ -1,7 +1,8 @@
 # CPICS organism-group labeler
 
-Labels likely organisms to a group (Crustacean, Gelatinous, Worm-like, Fish-like, Protozoan,
-Phytoplankton/colonial, Other, Unsure, Not an organism, Organism needs box, Stick-like), one visual cluster at a time, with batch labeling.
+Labels likely organisms to a group (Crustacean, Gelatinous, Worm-like, Fish-like, Protozoan / Rhizaria,
+Phytoplankton/colonial, Other, Unsure, Not an organism, Stick-like), one visual cluster at a time, with batch labeling.
+Expert and needs-box are flags that go with any group.
 Group list: `docs/annotation_rules_v1.1.md`.
 
 Files: `Index.html` (the page), `Code.gs` (Google Apps Script back end), this README.
@@ -11,22 +12,28 @@ Data: the `labeler_data/` folder made by `scripts/organisms_workstation.sh`
 ## How labeling works
 
 - Each cluster shows ~45 similar-looking images. A white dot marks objects a person already called an organism.
-- Click images to select them (Shift-click for a range), then press a group key **1–9**, or **0** for *Organism needs box* (an organism is there but it is small or
-  shares the frame, so it should get a box before it can be grouped), or **S** for *Stick-like* (a thin, straight
+- Click images to select them (Shift-click for a range), then press a group key **1–9**, or **S** for *Stick-like* (a thin, straight
   rod or stick whose group cannot be told from the image; finer groups Bacillariophyta, Skeletonema, Proboscia). Hover a group button to see what it covers; the
   button suggested for the cluster is marked "suggested" (see *Suggestions* below).
 - With **nothing selected**, a group key labels **every unlabeled image** in the cluster. So: label the odd ones
   out first, then press the cluster's main group once.
 - Finer group, species and note (bottom bar) are applied to whatever you label next, then cleared. After picking
   a finer group, press **Enter** to label with it (its group is implied). Press **Enter** or **Esc** in a text box
-  to get back to the labeling keys. **F** toggles the expert flag.
+  to get back to the labeling keys. The finer-group menu is sorted by group and shows each group's key.
+- **Flags:** **F** = expert flag, **B** = needs box (an organism is there but small or sharing the frame, so it
+  should be boxed in the detection phase). With labeled images selected, F or B switches the flag on those labels
+  straight away; otherwise it is set for the next images you label. Flagged tiles show an "expert" or "box" badge.
+  (*Organism needs box* used to be group **0**; older labels with it still show as "Organism needs box (old label)".)
 - When a cluster is finished the **Next cluster** button turns green; press **N**.
 - **Undo:** Ctrl+Z (Cmd+Z) or the Undo button reverses your last action, as many steps back as you like within
   the session. It leaves alone any image someone else has changed since.
 - **Remove a label:** select the images and press Del (or "Remove label").
 - **Labels are shared.** Everyone sees everyone's labels (the page checks for new ones every 20 s and whenever you
-  open a cluster); a name under a label shows who set it. Anyone can change any label: select it and press a
+  open a cluster); the tag above a label shows who set it, highlighted "you" for your own. Hover a tile to see
+  the full label, who set it and last changed it, its flags and note. Anyone can change any label: select it and press a
   group key. The sheet keeps every change, so earlier labels can always be recovered.
+- Each tile shows its approximate length in the top-right corner (from the CPICS scale, 3.45 µm per pixel); hover
+  or enlarge it for length × width. The sizes come from `python -m cpics.organisms sizes`.
 - Double-click an image to enlarge it. **A** select all, **U** select unlabeled, **Esc** clear, **N** next cluster.
 
 ## Suggestions

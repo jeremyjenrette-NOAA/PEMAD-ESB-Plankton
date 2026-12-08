@@ -57,12 +57,17 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
 .tile img{width:100%;height:100%;object-fit:contain;display:block;image-rendering:auto}
 .tile.true img{object-fit:none}
 .tile.sel{border-color:var(--sel);box-shadow:0 0 0 2px var(--sel)}
-.tile .lab{position:absolute;left:0;right:0;bottom:0;font:600 10.5px var(--body);color:#fff;padding:2px 4px;background:rgba(0,0,0,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tile .lab[data-g]{background:var(--gc)}
-.tile .hum{position:absolute;top:3px;left:3px;width:8px;height:8px;border-radius:50%;background:#fff;opacity:.85}
-.tile .by{position:absolute;left:0;right:0;bottom:17px;font:500 9.5px var(--body);color:#e8eef5;padding:0 4px;background:rgba(0,0,0,.45);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tile.mine .by{display:none}
+.tile .tag{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:stretch;text-align:left}
+.tile .lab{font:600 10.5px var(--body);color:#fff;padding:2px 4px;background:var(--gc,rgba(0,0,0,.55));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .by{align-self:flex-start;font:500 9.5px var(--body);color:#e8eef5;padding:0 4px;background:rgba(0,0,0,.6);border-radius:0 3px 0 0;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.tile.mine .by{background:var(--accent);color:var(--accent-ink)}
+.tile:hover .lab,.tile:focus-visible .lab{white-space:normal;overflow:visible}  /* full label on hover */
+.tile .flags{position:absolute;top:3px;left:3px;display:flex;gap:3px;align-items:center}
+.tile .hum{width:8px;height:8px;border-radius:50%;background:#fff;opacity:.85}
+.tile .fl{font:600 9px var(--body);color:#111;background:#f0c040;border-radius:3px;padding:0 3px}
+.tile .fl.bx{background:#fff;border:1px dashed #111}
 .tile .cr{position:absolute;top:2px;right:3px;font:10px var(--mono);color:#cfd9e4}
+.tile .sz{position:absolute;top:15px;right:3px;font:10px var(--mono);color:#cfd9e4;text-shadow:0 0 2px #000}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#fff;border:1px solid #888;margin-right:5px}
 .bar-bottom{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:8px 16px;display:grid;gap:6px;z-index:6}
@@ -129,7 +134,8 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
     <label>Finer group <select id="g2"><option value="">— (optional)</option></select></label>
     <label>Species / taxon <input id="species" type="text" placeholder="optional"></label>
     <label>Note <input id="note" type="text" placeholder="optional"></label>
-    <label><input id="flag" type="checkbox"> Expert flag <kbd>F</kbd></label>
+    <label title="Ask an expert to look at these"><input id="flag" type="checkbox"> Expert flag <kbd>F</kbd></label>
+    <label title="An organism is there but small or sharing the frame: box it in the detection phase"><input id="box" type="checkbox"> Needs box <kbd>B</kbd></label>
     <button class="btn ghost" id="clear" type="button">Remove label (Del)</button>
     <button class="btn" id="next" type="button">Next cluster (N)</button>
   </div>
@@ -143,24 +149,30 @@ const GROUPS = [
   {key:'2', id:'gelatinous', name:'Gelatinous', sub:['appendicularian','cnidarian','ctenophore','salp/doliolid']},
   {key:'3', id:'worm_like', name:'Worm-like', sub:['chaetognath','polychaete','other worm-like']},
   {key:'4', id:'fish_like', name:'Fish-like', sub:['fish egg','fish larva']},
-  {key:'5', id:'protozoan', name:'Protozoan', sub:['radiolarian/foraminiferan','ciliate','other protozoan']},
+  {key:'5', id:'protozoan', name:'Protozoan / Rhizaria', sub:['Rhizaria: Acantharia','Rhizaria: radiolarian','Rhizaria: foraminiferan','amoeboid','ciliate','other protozoan']},
   {key:'6', id:'phyto_colonial', name:'Phytoplankton / colonial', sub:['diatom chain','single diatom','dinoflagellate','other colony']},
-  {key:'7', id:'other_organism', name:'Other organism', sub:[]},
+  {key:'7', id:'other_organism', name:'Other organism', sub:['Echinodermata','Pteropoda']},
   {key:'8', id:'unsure_organism', name:'Unsure organism', sub:[]},
-  {key:'9', id:'not_organism', name:'Not an organism', sub:['marine snow','ring/bubble','artifact','unidentifiable']},
-  {key:'0', id:'needs_box', name:'Organism needs box', sub:[]},
+  {key:'9', id:'not_organism', name:'Not an organism', sub:['marine snow','fecal pellet','ring/bubble','artifact','unidentifiable']},
   {key:'s', id:'stick_like', name:'Stick-like', sub:['Bacillariophyta','Skeletonema','Proboscia']},
+  // retired: "needs box" is now a flag (B) that goes with any group; kept so older labels still show by name
+  {key:'', id:'needs_box', name:'Organism needs box (old label)', sub:[], legacy:true},
 ];
 const TIPS = {
-  other_organism: 'An organism that fits none of the groups (say what it is in the note)',
+  protozoan: 'Single-celled animals: Rhizaria (Acantharia, radiolarians, foraminiferans), amoeboids, ciliates',
+  other_organism: 'An organism that fits none of the groups, e.g. echinoderm larvae (plutei), pteropods; say what it is in the note if no finer group fits',
   unsure_organism: 'An organism, but the group is unknown',
   not_organism: 'Not an organism (sends it back to triage)',
-  needs_box: 'An organism is there but small or sharing the frame: box it before grouping',
   stick_like: 'Thin, straight rod or stick shape whose group cannot be told from the image (finer: Bacillariophyta, Skeletonema, Proboscia)',
 };
 const CRUISES = {jan2026: 'Jan 2026', mayjun2026: 'May–Jun 2026', aug2026: 'Aug 2026', sep2026: 'Sep 2026'};
 const cruiseName = c => CRUISES[c] || c || '?';
 const cruiseShort = c => (CRUISES[c] || c || '?').replace(/ 20\d\d$/, '');
+// approximate size from the CPICS scale (3.45 µm/px); len/wid are tip to tip along the object's long axis
+const sizeText = it => { if (!it.len_um) return ''; const mm = it.len_um >= 1000,
+  f = v => mm ? (v / 1000).toFixed(v >= 10000 ? 0 : v >= 1000 ? 1 : 2) : String(Math.round(v));
+  return `≈${f(it.len_um)} × ${f(it.wid_um)} ${mm ? 'mm' : 'µm'}`; };
+const sizeShort = it => !it.len_um ? '' : it.len_um >= 1000 ? `${(it.len_um / 1000).toFixed(1)} mm` : `${Math.round(it.len_um)} µm`;
 const G = Object.fromEntries(GROUPS.map(g => [g.id, g]));
 const $ = id => document.getElementById(id);
 const GAS = typeof google !== 'undefined' && google.script && google.script.run;
@@ -194,7 +206,9 @@ const labelOf = id => { const r = store.labels[id]; return r && r.group ? r : nu
 function setStatus(t, cls){ const s = $('status'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); }
 function setSync(t, cls){ const s = $('sync'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); }
 const sameRec = (a, b) => (!a && !b) || (a && b && a.group === b.group && a.group2 === b.group2 && a.species === b.species &&
-  a.note === b.note && a.flag === b.flag && a.labeler === b.labeler && a.at === b.at);
+  a.note === b.note && a.flag === b.flag && !!a.box === !!b.box && a.labeler === b.labeler && a.at === b.at);
+const labelText = l => (G[l.group] ? G[l.group].name : l.group) + (l.group2 ? ' · ' + l.group2 : '') + (l.species ? ' · ' + l.species : '');
+const byText = l => l.labeler && l.labeler === me() ? 'you' : (l.labeler || '?');
 
 // ---------- apply rows to the local state (rows come from this browser or from the sheet)
 function applyRow(r){
@@ -237,15 +251,26 @@ function renderGrid(){
     b.className = 'tile' + (sel.has(it.id) ? ' sel' : '') + (trueSize ? ' true' : '') + (l && l.labeler === me() ? ' mine' : '');
     b.setAttribute('aria-pressed', sel.has(it.id));
     const im = document.createElement('img'); im.src = it.img; im.alt = `ROI ${it.roi}`; im.loading = 'lazy'; b.append(im);
-    if (it.basis === 'human'){ const h = document.createElement('span'); h.className = 'hum'; h.title = 'labeled organism by a person earlier'; b.append(h); }
+    const fl = document.createElement('span'); fl.className = 'flags';
+    if (it.basis === 'human'){ const h = document.createElement('span'); h.className = 'hum'; fl.append(h); }
+    if (l && l.flag){ const x = document.createElement('span'); x.className = 'fl'; x.textContent = 'expert'; fl.append(x); }
+    if (l && l.box){ const x = document.createElement('span'); x.className = 'fl bx'; x.textContent = 'box'; fl.append(x); }
+    b.append(fl);
     const cr = document.createElement('span'); cr.className = 'cr'; cr.textContent = cruiseShort(it.cruise); b.append(cr);
+    if (it.len_um){ const sz = document.createElement('span'); sz.className = 'sz'; sz.textContent = sizeShort(it); b.append(sz); }
     if (l){
-      const s = document.createElement('span'); s.className = 'lab'; s.dataset.g = l.group; s.style.setProperty('--gc', `var(--g-${l.group})`);
-      s.textContent = (G[l.group] ? G[l.group].name : l.group) + (l.group2 ? ' · ' + l.group2 : '') + (l.species ? ' · ' + l.species : ''); b.append(s);
-      const by = document.createElement('span'); by.className = 'by'; by.textContent = l.labeler || '?'; b.append(by);
+      const tag = document.createElement('span'); tag.className = 'tag';
+      const by = document.createElement('span'); by.className = 'by'; by.textContent = byText(l);
+      const s = document.createElement('span'); s.className = 'lab'; s.dataset.g = l.group; s.style.setProperty('--gc', `var(--g-${l.group})`); s.textContent = labelText(l);
+      tag.append(by, s); b.append(tag);
     }
-    b.title = `${it.roi} · ${it.w}×${it.h} px · ${it.cruise}` +  // the screening score (it.p) is left out: it only chose the pool (it.sug ? ` · suggested: ${(G[it.sug] || {}).name || it.sug}${it.sug2 ? ' (' + it.sug2 + ')' : ''}` + (it.sugc ? ` · closest examples: ${it.sugc}, ${Math.round(100 * it.sugv)}% of vote` : ' (BioCLIP)') : '') +
-      (l ? ` · labeled by ${l.labeler}${l.note ? ' · note: ' + l.note : ''}` : '');
+    // hover text: the full label and who set it first, then the image details (the screening score it.p is left out: it only chose the pool)
+    b.title = [
+      l ? `${labelText(l)}\nlabeled by ${byText(l)}` + (l.editor && l.editor !== l.labeler ? `, last changed by ${l.editor === me() ? 'you' : l.editor}` : '') +
+          (l.flag ? '\nexpert flag' : '') + (l.box ? '\nneeds box' : '') + (l.note ? `\nnote: ${l.note}` : '') : 'Unlabeled',
+      `${it.roi} · ${it.w}×${it.h} px` + (it.len_um ? ` · ${sizeText(it)}` : '') + ` · ${cruiseName(it.cruise)}`,
+      it.sug ? `suggested: ${(G[it.sug] || {}).name || it.sug}${it.sug2 ? ' (' + it.sug2 + ')' : ''}` + (it.sugc ? ` · closest examples: ${it.sugc}, ${Math.round(100 * it.sugv)}% of vote` : ' (BioCLIP)') : '',
+    ].filter(Boolean).join('\n');
     b.onclick = e => clickTile(i, e); b.ondblclick = () => openLB(it);
     g.append(b);
   });
@@ -261,14 +286,14 @@ function updateHint(){
   const n = sel.size, unl = items.filter(it => !labelOf(it.id)).length;
   const fg = $('g2').value ? $('g2').value.split('|') : null;
   const fine = fg ? ` Finer group <b>${fg[1]}</b> is set: press <b>Enter</b> (or ${G[fg[0]].key.toUpperCase()}) to use it.` : '';
-  $('hint').innerHTML = (n ? `<b>${n} selected.</b> Press a group key (1–9, 0, S) to label them (this replaces any existing label), or <b>Del</b> to remove their labels.`
+  $('hint').innerHTML = (n ? `<b>${n} selected.</b> Press a group key (1–9, S) to label them (this replaces any existing label), or <b>Del</b> to remove their labels.`
     : unl ? `<b>Nothing selected:</b> a group key labels the <b>${unl} unlabeled</b> images in this cluster. Select the odd ones out first (click, Shift-click for a range). Made a mistake? <b>Ctrl+Z</b> undoes your last action.`
     : `<b>This cluster is done.</b> Press <b>N</b> for the next one, or select images to change their labels.`) + fine;
   $('undo').disabled = !undoStack.length;
   $('next').classList.toggle('go', !!cur && items.length > 0 && !unl);
 }
-function openLB(it){ $('lbImg').src = it.img; $('lbImg').style.width = Math.min(window.innerWidth * 0.9, it.w * Math.min(6, 600 / Math.max(it.w, it.h))) + 'px';
-  $('lbCap').textContent = `${it.roi} · ${it.w}×${it.h} px · ${cruiseName(it.cruise)} · day ${it.day} · click or any key to close`; $('lb').hidden = false; }
+function openLB(it){ const l = labelOf(it.id); $('lbImg').src = it.img; $('lbImg').style.width = Math.min(window.innerWidth * 0.9, it.w * Math.min(6, 600 / Math.max(it.w, it.h))) + 'px';
+  $('lbCap').textContent = `${it.roi} · ${it.w}×${it.h} px` + (it.len_um ? ` · ${sizeText(it)} (length × width)` : '') + ` · ${cruiseName(it.cruise)} · day ${it.day}` + (l ? ` · ${labelText(l)} (${byText(l)})` : '') + ' · click or any key to close'; $('lb').hidden = false; }
 $('lb').onclick = () => { $('lb').hidden = true; };
 
 async function openCluster(cid){
@@ -294,11 +319,12 @@ function nextCluster(){
 // ---------- labeling, removing, undo
 function renderGroups(){
   const box = $('groups'); box.textContent = '';
-  for (const g of GROUPS){ const b = document.createElement('button'); b.type = 'button'; b.className = 'gbtn'; b.style.setProperty('--gc', `var(--g-${g.id})`);
-    b.dataset.g = g.id; b.title = TIPS[g.id] || (g.sub.length ? 'e.g. ' + g.sub.join(', ') : g.name);
+  for (const g of GROUPS.filter(g => !g.legacy)){ const b = document.createElement('button'); b.type = 'button'; b.className = 'gbtn'; b.style.setProperty('--gc', `var(--g-${g.id})`);
+    b.dataset.g = g.id; b.title = (TIPS[g.id] || g.name) + (g.sub.length ? '\nFiner groups: ' + g.sub.join(', ') : '');
     const k = document.createElement('kbd'); k.textContent = g.key.toUpperCase(); b.append(k, document.createTextNode(g.name)); b.onclick = () => apply(g.id); box.append(b); }
   const s = $('g2');
-  for (const g of GROUPS) for (const x of g.sub){ const op = document.createElement('option'); op.value = g.id + '|' + x; op.textContent = `${g.name}: ${x}`; s.append(op); }
+  for (const g of GROUPS) if (g.sub.length){ const og = document.createElement('optgroup'); og.label = `${g.key.toUpperCase()} · ${g.name}`;
+    for (const x of g.sub){ const op = document.createElement('option'); op.value = g.id + '|' + x; op.textContent = x; og.append(op); } s.append(og); }
 }
 function needName(){
   if (me()) return false;
@@ -306,7 +332,7 @@ function needName(){
 }
 // a row is the full new state of one object (group '' = label removed)
 function row(it, fields, action, cluster){
-  return {id: it.id, roi: it.roi, cruise: it.cruise, cluster: cluster ?? cur.id, group: '', group2: '', species: '', note: '', flag: false,
+  return {id: it.id, roi: it.roi, cruise: it.cruise, cluster: cluster ?? cur.id, group: '', group2: '', species: '', note: '', flag: false, box: false,
           ...fields, labeler: fields.group ? (fields.labeler || me()) : '', editor: me(), action, at: new Date().toISOString()};
 }
 function commit(rows, undoable){
@@ -324,12 +350,26 @@ function apply(gid){
   if (!targets.length){ setStatus('Nothing to label: select images, or every image here is already labeled.', 'warn'); return; }
   const [sg, sx] = ($('g2').value || '|').split('|');
   if (sg && sg !== gid){ setStatus(`Finer group "${sx}" belongs to ${G[sg].name}, not ${G[gid].name}. Press Enter to use it, or set Finer group back to "—".`, 'warn'); return; }
-  const f = {group: gid, group2: sx || '', species: $('species').value.trim(), note: $('note').value.trim(), flag: $('flag').checked};
+  const f = {group: gid, group2: sx || '', species: $('species').value.trim(), note: $('note').value.trim(), flag: $('flag').checked, box: $('box').checked};
   commit(targets.map(it => row(it, f, 'label')), true);
-  sel = new Set(); $('species').value = ''; $('note').value = ''; $('flag').checked = false; $('g2').value = '';
+  sel = new Set(); $('species').value = ''; $('note').value = ''; $('flag').checked = false; $('box').checked = false; $('g2').value = '';
   paintSel(); updateHint();
   const left = items.filter(it => !labelOf(it.id)).length;
   setStatus(`${targets.length} labeled as ${G[gid].name}${f.group2 ? ' · ' + f.group2 : ''}.` + (left ? '' : ` Cluster ${cur.id} done; press N for the next one.`), 'ok');
+}
+// F / B: with labeled images selected, switch the flag on those labels now; otherwise set it for the next label
+function toggleFlag(field, name){
+  const targets = items.filter(it => sel.has(it.id) && labelOf(it.id));
+  if (targets.length){
+    if (needName()) return;
+    const on = !targets.every(it => labelOf(it.id)[field]);
+    commit(targets.map(it => { const l = labelOf(it.id);
+      return row(it, {group: l.group, group2: l.group2, species: l.species, note: l.note, flag: !!l.flag, box: !!l.box, labeler: l.labeler, [field]: on}, 'flag', l.cluster); }), true);
+    sel = new Set(); paintSel(); updateHint();
+    return setStatus(`${name} ${on ? 'set on' : 'removed from'} ${targets.length} labeled image(s). Ctrl+Z undoes it.`, 'ok');
+  }
+  const cb = $(field); cb.checked = !cb.checked;
+  setStatus(`${name} ${cb.checked ? 'on: it goes on the next images you label' : 'off'}.`, cb.checked ? 'ok' : '');
 }
 function removeLabels(){
   if (needName() || !cur) return;
@@ -347,7 +387,7 @@ function undo(){
     const stillOurs = (!now && !ch.after.group) || (now && now.at === ch.after.at && now.editor === ch.after.editor);
     if (!stillOurs){ skipped.push(ch.id); continue; }
     const it = {id: ch.id, roi: ch.after.roi, cruise: ch.after.cruise};
-    rows.push(ch.before ? row(it, {group: ch.before.group, group2: ch.before.group2, species: ch.before.species, note: ch.before.note, flag: ch.before.flag, labeler: ch.before.labeler}, 'undo', ch.after.cluster)
+    rows.push(ch.before ? row(it, {group: ch.before.group, group2: ch.before.group2, species: ch.before.species, note: ch.before.note, flag: ch.before.flag, box: !!ch.before.box, labeler: ch.before.labeler}, 'undo', ch.after.cluster)
                         : row(it, {}, 'undo', ch.after.cluster));
   }
   commit(rows, false);
@@ -395,9 +435,9 @@ async function poll(){
 
 // ---------- export: current shared labels
 $('export').onclick = () => {
-  const rows = [['object_id','roi_id','cruise','cluster','group','group2','species','note','expert_flag','labeled_by','last_changed_by','labeled_at']];
+  const rows = [['object_id','roi_id','cruise','cluster','group','group2','species','note','expert_flag','needs_box','labeled_by','last_changed_by','labeled_at']];
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  for (const r of Object.values(store.labels)) if (r.group) rows.push([r.id, r.roi, r.cruise, r.cluster, r.group, r.group2, r.species, r.note, r.flag, r.labeler, r.editor, r.at].map(q));
+  for (const r of Object.values(store.labels)) if (r.group) rows.push([r.id, r.roi, r.cruise, r.cluster, r.group, r.group2, r.species, r.note, r.flag, !!r.box, r.labeler, r.editor, r.at].map(q));
   const blob = new Blob([rows.map(r => r.join(',')).join('\n')], {type: 'text/csv'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cpics_organism_groups.csv'; a.click();
 };
@@ -426,8 +466,9 @@ document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   const g = GROUPS.find(g => g.key === k); if (g){ e.preventDefault(); return apply(g.id); }
   if (e.key === 'Enter' && $('g2').value){ e.preventDefault(); return apply($('g2').value.split('|')[0]); }
-  if (k === 'f'){ e.preventDefault(); $('flag').checked = !$('flag').checked;
-    return setStatus(`Expert flag ${$('flag').checked ? 'on: it goes on the next images you label' : 'off'}.`, $('flag').checked ? 'ok' : ''); }
+  if (k === 'f'){ e.preventDefault(); return toggleFlag('flag', 'Expert flag'); }
+  if (k === 'b'){ e.preventDefault(); return toggleFlag('box', 'Needs box'); }
+  if (k === '0'){ e.preventDefault(); return setStatus('"Organism needs box" is now a flag: press B, then label the group as usual.', 'warn'); }
   if (k === 'a'){ e.preventDefault(); $('selAll').click(); }
   else if (k === 'u'){ e.preventDefault(); $('selUnl').click(); }
   else if (e.key === 'Escape'){ $('selNone').click(); }

@@ -29,12 +29,12 @@ are optional (fill them only when sure). Draft list, open to edits by Jordan and
 | Gelatinous | appendicularian (larvacean) · cnidarian (medusa, siphonophore) · ctenophore · salp/doliolid |
 | Worm-like | chaetognath · polychaete · other worm-like |
 | Fish-like | fish egg · fish larva |
-| Protozoan | radiolarian/foraminiferan · ciliate · other protozoan |
+| Protozoan / Rhizaria | Rhizaria: Acantharia · Rhizaria: radiolarian · Rhizaria: foraminiferan · amoeboid · ciliate · other protozoan (Rhizaria and amoeboids made explicit Dec 8, 2026) |
 | Phytoplankton / colonial | diatom chain · single diatom · dinoflagellate · other colony |
-| Other organism | (note what it is) |
+| Other organism | Echinodermata (e.g. plutei) · Pteropoda (added Dec 8, 2026); otherwise note what it is |
 | Unsure organism | an organism, group unknown |
-| Not an organism | sends the object back to triage |
-| Organism needs box | an organism is present but small in the ROI or sharing it with other objects; to be boxed before grouping (added Nov 25, 2026) |
+| Not an organism | marine snow · fecal pellet (added Dec 8, 2026) · ring/bubble · artifact · unidentifiable; sends the object back to triage |
+| *(flag)* Needs box | not a group since Dec 8, 2026: a flag (key B) set alongside any group when an organism is present but small in the ROI or sharing it with other objects, so it gets boxed in the detection phase (was group 0 from Nov 25, 2026) |
 | Stick-like | Bacillariophyta · Skeletonema · Proboscia (a thin, straight rod or stick whose group cannot be told from the image; added Dec 8, 2026; key S) |
 
 ## Change log
