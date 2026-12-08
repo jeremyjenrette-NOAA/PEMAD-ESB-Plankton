@@ -2,7 +2,9 @@
 
     python -m cpics.ecotaxa_protos embed-ref  --model bioclip   # EcoTaxa refset -> embeddings
     python -m cpics.ecotaxa_protos embed-pool --model bioclip   # our organism pool (labeler thumbnails) -> embeddings
+    python -m cpics.ecotaxa_protos embed-local --model bioclip  # our own human-triaged non-organisms -> extra classes
     python -m cpics.ecotaxa_protos eval       --model bioclip   # held-out EcoTaxa test + suggestions for our pool
+    python -m cpics.ecotaxa_protos labeler    --model bioclip   # write those suggestions into labeler_data
 
 Inputs: data/ecotaxa/13801/{classes,refset}.csv and refset/ (from scripts/ecotaxa_13801.py), and
 data/cpics_ml/organisms/labeler_data (the pool as 320 px WebP thumbnails, so no full ROIs are needed).
@@ -81,6 +83,34 @@ def cmd_embed_ref(args):
     E = embed([lambda f=f: Image.open(ECO / f) for f in ref.file], args.model)
     np.save(ECO / f"ref_{args.model}.npy", E)
     print(f"{len(E)} reference images -> {ECO / f'ref_{args.model}.npy'}")
+
+
+LOCAL = {"marine_snow": ("not_organism", "marine snow"), "ring": ("not_organism", "ring/bubble"),
+         "blurry": ("not_organism", "unidentifiable"), "artifact": ("not_organism", "artifact")}
+
+
+def cmd_embed_local(args):
+    """EcoTaxa's validated set has no blurry, ring or glare classes, so without these the kNN files our blurry blobs and
+    rings under curved diatoms (Neocalyptrella, Neoceratium). Adds up to --per-class of our own human-triaged
+    non-organism ROIs (labels/labels.csv triage), one per duplicate group, spread over days, none from the pool."""
+    from cpics import config
+    cfg = config.load(args.config)
+    lab = pd.read_csv(cfg["labels_dir"] / "labels.csv", dtype=str, keep_default_na=False)
+    pool_ids = {it["id"] for _, it in pool_items()}
+    lab = lab[lab.triage.isin(list(LOCAL)) & ~lab.roi_id.isin(pool_ids)].drop_duplicates("dup_group")
+    rows = []
+    for t, g in lab.groupby("triage"):
+        g = g.sample(frac=1, random_state=0)
+        g = g.assign(k=g.groupby("day").cumcount()).sort_values(["k", "day"]).head(args.per_class)  # round-robin over days
+        for r in g.itertuples():
+            rows.append(dict(taxon_id=f"local_{t}", name=f"our {t.replace('_', ' ')}", group=LOCAL[t][0],
+                             finer_group=LOCAL[t][1], object_id=r.roi_id, date=r.day,
+                             file=str(cfg["rois_dir"] / r.path)))
+    ref = pd.DataFrame(rows)
+    E = embed([lambda f=f: Image.open(f) for f in ref.file], args.model)
+    ref.to_csv(ECO / "local_ref.csv", index=False)
+    np.save(ECO / f"local_ref_{args.model}.npy", E)
+    print(ref.name.value_counts().to_string())
 
 
 def pool_items():
@@ -181,7 +211,15 @@ def cmd_eval(args):
         res["ecotaxa_holdout_knn_prompt_groups"] = scores(grp[keep], pred[keep])
         res["ecotaxa_zeroshot_text_prompt_groups"] = scores(grp[keep], zs[keep])
 
-    # 2. Our pool: prototype suggestion per object (all reference images), compared with the zero-shot suggestion
+    # 2. Our pool: prototype suggestion per object (all reference images), compared with the zero-shot suggestion.
+    #    Our own non-organism examples (embed-local), if present, join the EcoTaxa reference set here.
+    if (ECO / f"local_ref_{args.model}.npy").exists():
+        loc = pd.read_csv(ECO / "local_ref.csv", dtype=str, keep_default_na=False)
+        ref = pd.concat([ref, loc], ignore_index=True)
+        E = np.concatenate([E, np.load(ECO / f"local_ref_{args.model}.npy")])
+        cls = ref.taxon_id.to_numpy()
+        tax_group = dict(zip(ref.taxon_id, ref.group))
+        res["local_reference"] = loc.name.value_counts().to_dict()
     P = np.load(ECO / f"pool_{args.model}.npy")
     ids = pd.read_csv(ECO / f"pool_{args.model}_ids.csv", dtype=str, keep_default_na=False)
     names = dict(zip(ref.taxon_id, ref.name))
@@ -212,12 +250,52 @@ def cmd_eval(args):
     print(json.dumps(res, indent=1))
 
 
+def cmd_labeler(args):
+    """Replace the zero-shot suggestions in labeler_data with the EcoTaxa kNN ones (in place; the old values are kept
+    as zs/zs2 on each image and zs_suggestion/zs_suggestion_share on each cluster, so this can be undone).
+    A cluster gets a suggestion only when at least --min-share of its images agree on the group."""
+    sug = pd.read_csv(ECO / f"proto_{args.model}_pool.csv", dtype=str, keep_default_na=False).set_index("object_id")
+    finer = dict(pd.read_csv(ECO / "classes.csv", dtype=str, keep_default_na=False)[["name", "finer_group"]].values)
+    finer.update({f"our {t.replace('_', ' ')}": v[1] for t, v in LOCAL.items()})
+    man_file = LABELER / "manifest.json"
+    man = json.loads(man_file.read_text())
+    n_sug = 0
+    for c in man["clusters"]:
+        f = LABELER / "clusters" / c["file"]
+        data = json.loads(f.read_text())
+        for it in data["items"]:
+            if "zs" not in it:  # keep the original zero-shot suggestion once
+                it["zs"], it["zs2"] = it.get("sug", ""), it.get("sug2", "")
+            r = sug.loc[it["id"]]
+            it["sug"], it["sug2"] = r.proto_l1, finer.get(r.proto_class, "")
+            it["sugc"], it["sugv"] = r.proto_class.split("<")[0], float(r.proto_vote)
+        f.write_text(json.dumps(data))
+        if "zs_suggestion" not in c:
+            c["zs_suggestion"], c["zs_suggestion_share"] = c.get("suggestion", ""), c.get("suggestion_share", 0)
+        share = pd.Series([it["sug"] for it in data["items"]]).value_counts(normalize=True)
+        ok = share.iloc[0] >= args.min_share
+        c["suggestion"] = share.index[0] if ok else ""
+        c["suggestion_share"] = round(float(share.iloc[0]), 2) if ok else 0
+        n_sug += ok
+    man["suggestion_source"] = "EcoTaxa + our examples"
+    man["suggestion_note"] = (f"Group of the closest validated EcoTaxa images (project 13801) and our own triaged "
+                              f"non-organisms (embeddings: {args.model}, "
+                              f"10 nearest); cluster suggestion shown when >= {args.min_share:.0%} agree")
+    man_file.write_text(json.dumps(man, indent=1))
+    print(f"{n_sug}/{len(man['clusters'])} clusters get a suggestion; per-image suggestions written to {LABELER}")
+    print(pd.Series([c["suggestion"] or "(none)" for c in man["clusters"]]).value_counts().to_string())
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("step", choices=["embed-ref", "embed-pool", "eval"])
+    ap.add_argument("step", choices=["embed-ref", "embed-pool", "embed-local", "eval", "labeler"])
+    ap.add_argument("--config", help="embed-local: config with rois_dir (default configs/default.yaml)")
+    ap.add_argument("--per-class", type=int, default=150, help="embed-local: images per triage class")
     ap.add_argument("--model", choices=list(MODELS), default="bioclip")
+    ap.add_argument("--min-share", type=float, default=0.5, help="labeler: share of a cluster that must agree")
     args = ap.parse_args(argv)
-    {"embed-ref": cmd_embed_ref, "embed-pool": cmd_embed_pool, "eval": cmd_eval}[args.step](args)
+    {"embed-ref": cmd_embed_ref, "embed-pool": cmd_embed_pool, "embed-local": cmd_embed_local, "eval": cmd_eval,
+     "labeler": cmd_labeler}[args.step](args)
 
 
 if __name__ == "__main__":

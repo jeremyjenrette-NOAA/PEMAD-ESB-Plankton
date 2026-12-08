@@ -183,6 +183,7 @@ function lsGet(){ try { return JSON.parse(localStorage.getItem(LS) || '{}'); } c
 function lsSet(){ try { localStorage.setItem(LS, JSON.stringify(store)); } catch {} }
 
 let manifest = null, cur = null, items = [], sel = new Set(), anchor = -1;
+const sugSrc = () => (manifest && manifest.suggestion_source) || 'BioCLIP';  // who made the suggestions (manifest.json)
 let store = lsGet();
 // labels: {objectId: rec} current shared state; pending: rows not yet sent; last: last sheet row seen; epoch: sheet generation
 store.labels = store.labels || {}; store.pending = store.pending || []; store.last = store.last || 0;
@@ -216,7 +217,7 @@ function renderList(){
     const id = document.createElement('span'); id.className = 'cid'; id.textContent = '#' + c.id;
     const sg = document.createElement('span'); sg.className = 'sg';
     sg.textContent = c.suggestion ? (G[c.suggestion] ? G[c.suggestion].name : c.suggestion) + ' ?' : '—';
-    sg.title = c.suggestion ? `BioCLIP suggestion for ${Math.round(100 * c.suggestion_share)}% of this cluster` : '';
+    sg.title = c.suggestion ? `Suggested from ${sugSrc()} for ${Math.round(100 * c.suggestion_share)}% of this cluster` : '';
     const pg = document.createElement('span'); pg.className = 'pg'; pg.textContent = `${n}/${c.n}`;
     const bar = document.createElement('span'); bar.className = 'bar'; const i = document.createElement('i'); i.style.width = (100 * n / c.n) + '%'; bar.append(i);
     b.append(id, sg, pg, bar); b.onclick = () => openCluster(c.id); li.append(b); ul.append(li);
@@ -243,7 +244,7 @@ function renderGrid(){
       s.textContent = (G[l.group] ? G[l.group].name : l.group) + (l.group2 ? ' · ' + l.group2 : '') + (l.species ? ' · ' + l.species : ''); b.append(s);
       const by = document.createElement('span'); by.className = 'by'; by.textContent = l.labeler || '?'; b.append(by);
     }
-    b.title = `${it.roi} · ${it.w}×${it.h} px · ${it.cruise} · model p(organism) ${it.p}` + (it.sug ? ` · BioCLIP: ${(G[it.sug] || {}).name || it.sug} (${it.sug2})` : '') +
+    b.title = `${it.roi} · ${it.w}×${it.h} px · ${it.cruise} · model p(organism) ${it.p}` + (it.sug ? ` · suggested: ${(G[it.sug] || {}).name || it.sug}${it.sug2 ? ' (' + it.sug2 + ')' : ''}` + (it.sugc ? ` · closest examples: ${it.sugc}, ${Math.round(100 * it.sugv)}% of vote` : ' (BioCLIP)') : '') +
       (l ? ` · labeled by ${l.labeler}${l.note ? ' · note: ' + l.note : ''}` : '');
     b.onclick = e => clickTile(i, e); b.ondblclick = () => openLB(it);
     g.append(b);
@@ -275,7 +276,7 @@ async function openCluster(cid){
   cur = c; sel = new Set(); anchor = -1;
   $('ctitle').textContent = `Cluster ${c.id} of ${manifest.clusters.length}`;
   $('cmeta').textContent = `${c.n} images · ${c.cruises.map(cruiseName).join(' + ')} · ${c.human} labeled organism earlier · model p(organism) ${c.p}` +
-    (c.suggestion ? ` · BioCLIP suggests ${(G[c.suggestion] || {}).name || c.suggestion} for ${Math.round(100 * c.suggestion_share)}%` : '');
+    (c.suggestion ? ` · ${sugSrc()} suggest ${(G[c.suggestion] || {}).name || c.suggestion} for ${Math.round(100 * c.suggestion_share)}%` : ' · no suggestion (images disagree)');
   $('grid').innerHTML = '<div class="empty">Loading images…</div>';
   try { items = (await api.cluster(c.file)).items; }
   catch (e){ $('grid').innerHTML = '<div class="empty">Could not load this cluster. Reload the page to try again.</div>'; return; }

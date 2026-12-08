@@ -149,6 +149,22 @@ objects get a protozoan zero-shot suggestion. Image prototypes are far better on
 So the prototypes look like a clear upgrade over the text prompts. How far they can be trusted on our images has to
 be measured on human labels before they pre-fill anything.
 
+### Labeler suggestions (Dec 8, 2026)
+
+The first kNN run on our pool sent blurry blobs, marine snow and rings to curved diatoms (Neocalyptrella,
+Neoceratium): 132 of 192 clusters were suggested phyto_colonial, and a check of 10 of them found only ~3 right.
+EcoTaxa's validated set has no blurry or ring classes. So `embed-local` adds our own human-triaged non-organism ROIs
+(`labels/labels.csv` triage, none from the pool, one per duplicate group): 150 blurry, 150 marine snow, 150 ring and
+48 artifact. With these in the reference set, pool suggestions are not_organism 3,978, phyto_colonial 3,137,
+crustacean 614, worm_like 292, other_organism 286, gelatinous 206, protozoan 106.
+
+`python -m cpics.ecotaxa_protos labeler` writes these into `labeler_data`, keeping the old zero-shot values. A
+cluster is suggested only when at least half its images agree: 137 of 192 clusters (not_organism 74, phyto_colonial 55,
+crustacean 3, protozoan 2, other 3), and 55 get none. A visual check of 16 clusters found blobs, snow, glare and
+rings now correctly not_organism and diatoms correctly phyto. Rings and glare in clusters #154 and #180 are still called phyto.
+`labeler/Index.html` now names the source ("EcoTaxa + our examples") and shows the closest example class and
+vote share on hover.
+
 ## 5. Next steps
 
 1. ~~Confirm the mapping~~: confirmed Dec 8, 2026, including the uncertain rows (Bacillariophyta mixed, faecal
@@ -158,8 +174,8 @@ be measured on human labels before they pre-fill anything.
 3. Export the labeler's group labels (the Google Sheet "CPICS organism group labels" as CSV) to
    `labels/organism_groups/`. Then rerun `python -m cpics.ecotaxa_protos eval`, which scores kNN and zero-shot
    against them and suggests a vote-share threshold.
-4. If the kNN suggestions beat zero-shot on our labels, write `proto_l1`/`proto_class` into the labeler's
-   `sug`/`sug2` (in `cpics.organisms package`), showing them only above the threshold. Our own labelled
+4. ~~Write the kNN suggestions into the labeler~~: done (above). Once human group labels exist, check them and
+   tune `--min-share`. Our own labelled
    images can join the reference set to close the domain gap. Adding a blurry or marine-snow reference class would
    also stop blobs being called phytoplankton. Run DINOv2 (`--model dinov2`) as a comparison.
 5. Look for other public CPICS projects on EcoTaxa that could fill fish_like, ctenophore, salp/doliolid and

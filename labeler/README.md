@@ -14,7 +14,7 @@ Data: the `labeler_data/` folder made by `scripts/organisms_workstation.sh`
 - Click images to select them (Shift-click for a range), then press a group key **1–9**, or **0** for *Organism needs box* (an organism is there but it is small or
   shares the frame, so it should get a box before it can be grouped), or **S** for *Stick-like* (a thin, straight
   rod or stick whose group cannot be told from the image; finer groups Bacillariophyta, Skeletonema, Proboscia). Hover a group button to see what it covers; the
-  button BioCLIP suggests for the cluster is marked "suggested".
+  button suggested for the cluster is marked "suggested" (see *Suggestions* below).
 - With **nothing selected**, a group key labels **every unlabeled image** in the cluster. So: label the odd ones
   out first, then press the cluster's main group once.
 - Finer group, species and note (bottom bar) are applied to whatever you label next, then cleared. After picking
@@ -28,6 +28,25 @@ Data: the `labeler_data/` folder made by `scripts/organisms_workstation.sh`
   open a cluster); a name under a label shows who set it. Anyone can change any label: select it and press a
   group key. The sheet keeps every change, so earlier labels can always be recovered.
 - Double-click an image to enlarge it. **A** select all, **U** select unlabeled, **Esc** clear, **N** next cluster.
+
+## Suggestions
+
+Suggestions are hints, not labels. Since Dec 8, 2026, each image gets the group of its 10 closest **reference
+examples** (BioCLIP image embeddings). The examples are about 2,300 validated images from EcoTaxa project 13801 (a
+NOAA AOML / SE-MBON CPICS project in Florida) plus about 500 of our own human-triaged blurry, marine-snow, ring and
+artifact images. Hovering an image shows its suggestion, the closest example class (e.g. "Proboscia alata") and the
+share of the vote. A cluster gets a suggested group only when at least half its images agree; otherwise the header
+says "no suggestion". On held-out EcoTaxa cruises this is right ~73% of the time at group level, against ~17%
+for the earlier BioCLIP text prompts. They have not been checked against our own labels yet.
+
+Known weak spots: rings and glare can still be suggested as phytoplankton (curved diatoms), and EcoTaxa has no
+fish-like, ctenophore, salp/doliolid, cladoceran or ciliate examples, so those are never suggested. Details:
+`reports/ecotaxa_13801.md`. To regenerate (old BioCLIP suggestions are kept as `zs`/`zs2` in the data):
+
+    python -m cpics.ecotaxa_protos eval    --model bioclip
+    python -m cpics.ecotaxa_protos labeler --model bioclip   # rewrites data/cpics_ml/organisms/labeler_data
+
+Then upload the new `labeler_data` to the Drive folder, replacing `manifest.json` and `clusters/`.
 
 ## Option A: Google Apps Script (shared, live; recommended for 3+ labelers)
 
