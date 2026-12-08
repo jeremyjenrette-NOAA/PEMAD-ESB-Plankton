@@ -39,6 +39,10 @@ share of the vote. A cluster gets a suggested group only when at least half its 
 says "no suggestion". On held-out EcoTaxa cruises this is right ~73% of the time at group level, against ~17%
 for the earlier BioCLIP text prompts. They have not been checked against our own labels yet.
 
+The page no longer shows the first-pass screening score ("model p(organism)"). That model only chose which
+images entered the pool, so showing it beside a "Not an organism ?" suggestion was confusing. It is still in the
+data as `p`.
+
 Known weak spots: rings and glare can still be suggested as phytoplankton (curved diatoms), and EcoTaxa has no
 fish-like, ctenophore, salp/doliolid, cladoceran or ciliate examples, so those are never suggested. Details:
 `reports/ecotaxa_13801.md`. To regenerate (old BioCLIP suggestions are kept as `zs`/`zs2` in the data):

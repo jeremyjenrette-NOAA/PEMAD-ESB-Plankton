@@ -244,7 +244,7 @@ function renderGrid(){
       s.textContent = (G[l.group] ? G[l.group].name : l.group) + (l.group2 ? ' · ' + l.group2 : '') + (l.species ? ' · ' + l.species : ''); b.append(s);
       const by = document.createElement('span'); by.className = 'by'; by.textContent = l.labeler || '?'; b.append(by);
     }
-    b.title = `${it.roi} · ${it.w}×${it.h} px · ${it.cruise} · model p(organism) ${it.p}` + (it.sug ? ` · suggested: ${(G[it.sug] || {}).name || it.sug}${it.sug2 ? ' (' + it.sug2 + ')' : ''}` + (it.sugc ? ` · closest examples: ${it.sugc}, ${Math.round(100 * it.sugv)}% of vote` : ' (BioCLIP)') : '') +
+    b.title = `${it.roi} · ${it.w}×${it.h} px · ${it.cruise}` +  // the screening score (it.p) is left out: it only chose the pool (it.sug ? ` · suggested: ${(G[it.sug] || {}).name || it.sug}${it.sug2 ? ' (' + it.sug2 + ')' : ''}` + (it.sugc ? ` · closest examples: ${it.sugc}, ${Math.round(100 * it.sugv)}% of vote` : ' (BioCLIP)') : '') +
       (l ? ` · labeled by ${l.labeler}${l.note ? ' · note: ' + l.note : ''}` : '');
     b.onclick = e => clickTile(i, e); b.ondblclick = () => openLB(it);
     g.append(b);
@@ -275,7 +275,7 @@ async function openCluster(cid){
   const c = manifest.clusters.find(c => c.id === cid); if (!c) return;
   cur = c; sel = new Set(); anchor = -1;
   $('ctitle').textContent = `Cluster ${c.id} of ${manifest.clusters.length}`;
-  $('cmeta').textContent = `${c.n} images · ${c.cruises.map(cruiseName).join(' + ')} · ${c.human} labeled organism earlier · model p(organism) ${c.p}` +
+  $('cmeta').textContent = `${c.n} images · ${c.cruises.map(cruiseName).join(' + ')} · ${c.human} labeled organism earlier` +
     (c.suggestion ? ` · ${sugSrc()} suggest ${(G[c.suggestion] || {}).name || c.suggestion} for ${Math.round(100 * c.suggestion_share)}%` : ' · no suggestion (images disagree)');
   $('grid').innerHTML = '<div class="empty">Loading images…</div>';
   try { items = (await api.cluster(c.file)).items; }
