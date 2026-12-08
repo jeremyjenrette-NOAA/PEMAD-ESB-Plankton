@@ -1,7 +1,7 @@
 # CPICS organism-group labeler
 
 Labels likely organisms to a group (Crustacean, Gelatinous, Worm-like, Fish-like, Protozoan,
-Phytoplankton/colonial, Other, Unsure, Not an organism), one visual cluster at a time, with batch labeling.
+Phytoplankton/colonial, Other, Unsure, Not an organism, Organism needs box, Stick-like), one visual cluster at a time, with batch labeling.
 Group list: `docs/annotation_rules_v1.1.md`.
 
 Files: `Index.html` (the page), `Code.gs` (Google Apps Script back end), this README.
@@ -12,10 +12,15 @@ Data: the `labeler_data/` folder made by `scripts/organisms_workstation.sh`
 
 - Each cluster shows ~45 similar-looking images. A white dot marks objects a person already called an organism.
 - Click images to select them (Shift-click for a range), then press a group key **1–9**, or **0** for *Organism needs box* (an organism is there but it is small or
-  shares the frame, so it should get a box before it can be grouped).
+  shares the frame, so it should get a box before it can be grouped), or **S** for *Stick-like* (a thin, straight
+  rod or stick whose group cannot be told from the image; finer groups Bacillariophyta, Skeletonema, Proboscia). Hover a group button to see what it covers; the
+  button BioCLIP suggests for the cluster is marked "suggested".
 - With **nothing selected**, a group key labels **every unlabeled image** in the cluster. So: label the odd ones
   out first, then press the cluster's main group once.
-- Finer group, species and note (bottom bar) are applied to whatever you label next, then cleared.
+- Finer group, species and note (bottom bar) are applied to whatever you label next, then cleared. After picking
+  a finer group, press **Enter** to label with it (its group is implied). Press **Enter** or **Esc** in a text box
+  to get back to the labeling keys. **F** toggles the expert flag.
+- When a cluster is finished the **Next cluster** button turns green; press **N**.
 - **Undo:** Ctrl+Z (Cmd+Z) or the Undo button reverses your last action, as many steps back as you like within
   the session. It leaves alone any image someone else has changed since.
 - **Remove a label:** select the images and press Del (or "Remove label").

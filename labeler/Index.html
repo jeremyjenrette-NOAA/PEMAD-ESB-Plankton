@@ -11,7 +11,7 @@
   --bg:#eef1f4; --surface:#fff; --line:#d5dbe2; --fg:#16202b; --muted:#5a6776; --accent:#1f6f8b; --accent-ink:#fff;
   --sel:#e0a100; --ok:#1a8a5a; --warn:#b5531f; --stage:#000;
   --g-crustacean:#c0532d; --g-gelatinous:#2f86b8; --g-worm_like:#a8741a; --g-fish_like:#7a4fb8;
-  --g-protozoan:#1a8a5a; --g-phyto_colonial:#5e8f1f; --g-other_organism:#8a5a7a; --g-unsure_organism:#6b7785; --g-not_organism:#3a3f46; --g-needs_box:#b8860b;
+  --g-protozoan:#1a8a5a; --g-phyto_colonial:#5e8f1f; --g-other_organism:#8a5a7a; --g-unsure_organism:#6b7785; --g-not_organism:#3a3f46; --g-needs_box:#b8860b; --g-stick_like:#c2417a;
   --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
   color-scheme:light;
 }
@@ -69,7 +69,9 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
 .groups{display:flex;flex-wrap:wrap;gap:6px}
 .gbtn{display:flex;align-items:center;gap:6px;font:500 13px var(--body);color:var(--fg);background:transparent;border:1px solid var(--line);border-left:5px solid var(--gc);border-radius:6px;padding:5px 9px;cursor:pointer}
 .gbtn:hover{background:color-mix(in srgb,var(--gc) 12%,var(--surface))}
-.gbtn kbd,.keys kbd{font:500 11px var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--bg);color:var(--fg)}
+.gbtn.sug::after{content:"suggested";font:500 10px var(--body);color:var(--muted);border:1px dashed var(--line);border-radius:4px;padding:0 4px}
+.btn.go{box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 45%,transparent);border-color:var(--ok);background:var(--ok)}
+.gbtn kbd,.detail kbd{font:500 11px var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--bg);color:var(--fg)}
 .detail{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
 .detail select,.detail input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
 .detail input[type=text]{width:180px}
@@ -87,6 +89,7 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
   <h1>CPICS organism groups</h1>
   <div class="who"><label for="who">Labeler</label><input id="who" placeholder="Your name" autocomplete="name"></div>
   <div class="status" id="status" aria-live="polite">Loading…</div>
+  <div class="status" id="sync" title="Connection to the shared sheet"></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap">
     <button class="btn ghost" id="undo" type="button" disabled>Undo (Ctrl+Z)</button>
     <button class="btn ghost" id="export" type="button">Export labels (CSV)</button>
@@ -116,7 +119,7 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
         <label><input id="trueSize" type="checkbox"> actual pixels</label>
       </div>
     </div>
-    <div class="legend"><span><i></i>labeled organism by a person in an earlier round</span><span>Labels are shared: everyone sees and can change everyone's labels. A name under a label shows who set it.</span><span>Double-click an image to enlarge it.</span></div>
+    <div class="legend"><span><i></i>labeled organism by a person in an earlier round</span><span>Labels are shared: everyone sees and can change everyone's labels. A name under a label shows who set it.</span><span>Double-click an image to enlarge it.</span><span>Hover a group button for what it covers.</span></div>
     <div class="grid" id="grid"><div class="empty">Loading clusters…</div></div>
   </main>
 </div>
@@ -126,7 +129,7 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
     <label>Finer group <select id="g2"><option value="">— (optional)</option></select></label>
     <label>Species / taxon <input id="species" type="text" placeholder="optional"></label>
     <label>Note <input id="note" type="text" placeholder="optional"></label>
-    <label><input id="flag" type="checkbox"> Expert flag</label>
+    <label><input id="flag" type="checkbox"> Expert flag <kbd>F</kbd></label>
     <button class="btn ghost" id="clear" type="button">Remove label (Del)</button>
     <button class="btn" id="next" type="button">Next cluster (N)</button>
   </div>
@@ -146,7 +149,18 @@ const GROUPS = [
   {key:'8', id:'unsure_organism', name:'Unsure organism', sub:[]},
   {key:'9', id:'not_organism', name:'Not an organism', sub:['marine snow','ring/bubble','artifact','unidentifiable']},
   {key:'0', id:'needs_box', name:'Organism needs box', sub:[]},
+  {key:'s', id:'stick_like', name:'Stick-like', sub:['Bacillariophyta','Skeletonema','Proboscia']},
 ];
+const TIPS = {
+  other_organism: 'An organism that fits none of the groups (say what it is in the note)',
+  unsure_organism: 'An organism, but the group is unknown',
+  not_organism: 'Not an organism (sends it back to triage)',
+  needs_box: 'An organism is there but small or sharing the frame: box it before grouping',
+  stick_like: 'Thin, straight rod or stick shape whose group cannot be told from the image (finer: Bacillariophyta, Skeletonema, Proboscia)',
+};
+const CRUISES = {jan2026: 'Jan 2026', mayjun2026: 'May–Jun 2026', aug2026: 'Aug 2026', sep2026: 'Sep 2026'};
+const cruiseName = c => CRUISES[c] || c || '?';
+const cruiseShort = c => (CRUISES[c] || c || '?').replace(/ 20\d\d$/, '');
 const G = Object.fromEntries(GROUPS.map(g => [g.id, g]));
 const $ = id => document.getElementById(id);
 const GAS = typeof google !== 'undefined' && google.script && google.script.run;
@@ -162,7 +176,7 @@ const api = {
   manifest: async () => GAS ? JSON.parse(await gas('getManifest')) : (await fetch('manifest.json')).json(),
   cluster: async f => GAS ? JSON.parse(await gas('getCluster', f)) : (await fetch('clusters/' + f)).json(),
   changes: async from => GAS ? JSON.parse(await gas('getChanges', from)) : null,
-  save: async rows => GAS ? JSON.parse(await gas('saveLabels', rows)) : null,
+  save: async (rows, epoch) => GAS ? JSON.parse(await gas('saveLabels', rows, epoch)) : null,
   whoami: async () => GAS ? gas('whoAmI').catch(() => '') : '',
 };
 function lsGet(){ try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch { return {}; } }
@@ -177,6 +191,9 @@ const me = () => (store.labeler || '').trim();
 const labelOf = id => { const r = store.labels[id]; return r && r.group ? r : null; };
 
 function setStatus(t, cls){ const s = $('status'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); }
+function setSync(t, cls){ const s = $('sync'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); }
+const sameRec = (a, b) => (!a && !b) || (a && b && a.group === b.group && a.group2 === b.group2 && a.species === b.species &&
+  a.note === b.note && a.flag === b.flag && a.labeler === b.labeler && a.at === b.at);
 
 // ---------- apply rows to the local state (rows come from this browser or from the sheet)
 function applyRow(r){
@@ -220,7 +237,7 @@ function renderGrid(){
     b.setAttribute('aria-pressed', sel.has(it.id));
     const im = document.createElement('img'); im.src = it.img; im.alt = `ROI ${it.roi}`; im.loading = 'lazy'; b.append(im);
     if (it.basis === 'human'){ const h = document.createElement('span'); h.className = 'hum'; h.title = 'labeled organism by a person earlier'; b.append(h); }
-    const cr = document.createElement('span'); cr.className = 'cr'; cr.textContent = it.cruise === 'jan2026' ? 'Jan' : 'May–Jun'; b.append(cr);
+    const cr = document.createElement('span'); cr.className = 'cr'; cr.textContent = cruiseShort(it.cruise); b.append(cr);
     if (l){
       const s = document.createElement('span'); s.className = 'lab'; s.dataset.g = l.group; s.style.setProperty('--gc', `var(--g-${l.group})`);
       s.textContent = (G[l.group] ? G[l.group].name : l.group) + (l.group2 ? ' · ' + l.group2 : '') + (l.species ? ' · ' + l.species : ''); b.append(s);
@@ -241,23 +258,28 @@ function clickTile(i, e){
 function paintSel(){ document.querySelectorAll('#grid .tile').forEach((b, i) => { const on = !!items[i] && sel.has(items[i].id); b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }); }
 function updateHint(){
   const n = sel.size, unl = items.filter(it => !labelOf(it.id)).length;
-  $('hint').innerHTML = n ? `<b>${n} selected.</b> Press a group key (1–9, 0) to label them (this replaces any existing label), or <b>Del</b> to remove their labels.`
-    : `<b>Nothing selected:</b> a group key labels the <b>${unl} unlabeled</b> images in this cluster. Select the odd ones out first (click, Shift-click for a range). Made a mistake? <b>Ctrl+Z</b> undoes your last action.`;
+  const fg = $('g2').value ? $('g2').value.split('|') : null;
+  const fine = fg ? ` Finer group <b>${fg[1]}</b> is set: press <b>Enter</b> (or ${G[fg[0]].key.toUpperCase()}) to use it.` : '';
+  $('hint').innerHTML = (n ? `<b>${n} selected.</b> Press a group key (1–9, 0, S) to label them (this replaces any existing label), or <b>Del</b> to remove their labels.`
+    : unl ? `<b>Nothing selected:</b> a group key labels the <b>${unl} unlabeled</b> images in this cluster. Select the odd ones out first (click, Shift-click for a range). Made a mistake? <b>Ctrl+Z</b> undoes your last action.`
+    : `<b>This cluster is done.</b> Press <b>N</b> for the next one, or select images to change their labels.`) + fine;
   $('undo').disabled = !undoStack.length;
+  $('next').classList.toggle('go', !!cur && items.length > 0 && !unl);
 }
 function openLB(it){ $('lbImg').src = it.img; $('lbImg').style.width = Math.min(window.innerWidth * 0.9, it.w * Math.min(6, 600 / Math.max(it.w, it.h))) + 'px';
-  $('lbCap').textContent = `${it.roi} · ${it.w}×${it.h} px · ${it.cruise} · day ${it.day}`; $('lb').hidden = false; }
+  $('lbCap').textContent = `${it.roi} · ${it.w}×${it.h} px · ${cruiseName(it.cruise)} · day ${it.day} · click or any key to close`; $('lb').hidden = false; }
 $('lb').onclick = () => { $('lb').hidden = true; };
 
 async function openCluster(cid){
   const c = manifest.clusters.find(c => c.id === cid); if (!c) return;
   cur = c; sel = new Set(); anchor = -1;
   $('ctitle').textContent = `Cluster ${c.id} of ${manifest.clusters.length}`;
-  $('cmeta').textContent = `${c.n} images · ${c.cruises.map(x => x === 'jan2026' ? 'Jan 2026' : 'May–Jun 2026').join(' + ')} · ${c.human} labeled organism earlier · model p(organism) ${c.p}` +
+  $('cmeta').textContent = `${c.n} images · ${c.cruises.map(cruiseName).join(' + ')} · ${c.human} labeled organism earlier · model p(organism) ${c.p}` +
     (c.suggestion ? ` · BioCLIP suggests ${(G[c.suggestion] || {}).name || c.suggestion} for ${Math.round(100 * c.suggestion_share)}%` : '');
   $('grid').innerHTML = '<div class="empty">Loading images…</div>';
   try { items = (await api.cluster(c.file)).items; }
   catch (e){ $('grid').innerHTML = '<div class="empty">Could not load this cluster. Reload the page to try again.</div>'; return; }
+  document.querySelectorAll('#groups .gbtn').forEach(b => b.classList.toggle('sug', b.dataset.g === c.suggestion));
   renderGrid(); renderList(); updateHint(); window.scrollTo(0, 0);
   try { localStorage.setItem(LS + '-cur', String(cid)); } catch {}
   poll();
@@ -272,7 +294,8 @@ function nextCluster(){
 function renderGroups(){
   const box = $('groups'); box.textContent = '';
   for (const g of GROUPS){ const b = document.createElement('button'); b.type = 'button'; b.className = 'gbtn'; b.style.setProperty('--gc', `var(--g-${g.id})`);
-    const k = document.createElement('kbd'); k.textContent = g.key; b.append(k, document.createTextNode(g.name)); b.onclick = () => apply(g.id); box.append(b); }
+    b.dataset.g = g.id; b.title = TIPS[g.id] || (g.sub.length ? 'e.g. ' + g.sub.join(', ') : g.name);
+    const k = document.createElement('kbd'); k.textContent = g.key.toUpperCase(); b.append(k, document.createTextNode(g.name)); b.onclick = () => apply(g.id); box.append(b); }
   const s = $('g2');
   for (const g of GROUPS) for (const x of g.sub){ const op = document.createElement('option'); op.value = g.id + '|' + x; op.textContent = `${g.name}: ${x}`; s.append(op); }
 }
@@ -299,12 +322,13 @@ function apply(gid){
   const targets = sel.size ? items.filter(it => sel.has(it.id)) : items.filter(it => !labelOf(it.id));
   if (!targets.length){ setStatus('Nothing to label: select images, or every image here is already labeled.', 'warn'); return; }
   const [sg, sx] = ($('g2').value || '|').split('|');
-  const f = {group: gid, group2: sg === gid ? sx : '', species: $('species').value.trim(), note: $('note').value.trim(), flag: $('flag').checked};
+  if (sg && sg !== gid){ setStatus(`Finer group "${sx}" belongs to ${G[sg].name}, not ${G[gid].name}. Press Enter to use it, or set Finer group back to "—".`, 'warn'); return; }
+  const f = {group: gid, group2: sx || '', species: $('species').value.trim(), note: $('note').value.trim(), flag: $('flag').checked};
   commit(targets.map(it => row(it, f, 'label')), true);
   sel = new Set(); $('species').value = ''; $('note').value = ''; $('flag').checked = false; $('g2').value = '';
   paintSel(); updateHint();
   const left = items.filter(it => !labelOf(it.id)).length;
-  setStatus(`${targets.length} labeled as ${G[gid].name}.` + (left ? '' : ` Cluster ${cur.id} done; press N for the next one.`), 'ok');
+  setStatus(`${targets.length} labeled as ${G[gid].name}${f.group2 ? ' · ' + f.group2 : ''}.` + (left ? '' : ` Cluster ${cur.id} done; press N for the next one.`), 'ok');
 }
 function removeLabels(){
   if (needName() || !cur) return;
@@ -330,19 +354,22 @@ function undo(){
 }
 
 // ---------- sync with the sheet
-let flushing = false;
+let flushing = false, retry = null;
 async function flush(){
   if (!GAS){ store.pending = []; lsSet(); return; }
   if (flushing || !store.pending.length) return; flushing = true;
+  clearTimeout(retry); retry = null;
   const batch = store.pending.slice(0, 500);
-  setStatus('Saving…');
+  setSync(`Saving ${store.pending.length}…`);
+  let ok = false;
   try {
-    const res = await api.save(batch);
-    if (res && res.epoch && store.epoch && res.epoch !== store.epoch){ resetLocal(res.epoch); }
-    else { store.pending = store.pending.slice(batch.length); lsSet(); setStatus('All changes saved to the shared sheet.', 'ok'); }
-  } catch (e){ setStatus('Could not reach the sheet; changes are kept in this browser and will be sent when it is back.', 'warn'); }
+    const res = await api.save(batch, store.epoch || '');
+    if (res.stale || (store.epoch && res.epoch !== store.epoch)) resetLocal(res.epoch);
+    else { store.pending = store.pending.slice(batch.length); lsSet(); ok = true; }
+  } catch (e){ setSync(`Offline: ${store.pending.length} change(s) kept in this browser, retrying…`, 'warn'); }
   flushing = false;
-  if (store.pending.length) setTimeout(flush, 15000);
+  if (store.pending.length){ if (ok) flush(); else retry = setTimeout(flush, 15000); }
+  else if (ok) setSync('All changes saved', 'ok');
 }
 function resetLocal(epoch){
   store.labels = {}; store.pending = []; store.last = 0; store.epoch = epoch; undoStack = []; lsSet();
@@ -358,7 +385,7 @@ async function poll(){
     store.epoch = res.epoch;
     const pendingIds = new Set(store.pending.map(r => r.id));
     let changed = false;
-    for (const r of res.rows){ if (pendingIds.has(r.id)) continue; const before = store.labels[r.id]; applyRow(r); if (before !== store.labels[r.id]) changed = true; }
+    for (const r of res.rows){ if (pendingIds.has(r.id)) continue; const before = store.labels[r.id]; applyRow(r); if (!sameRec(before, store.labels[r.id])) changed = true; }
     store.last = res.last; lsSet();
     if (changed){ renderGrid(); paintSel(); renderList(); updateHint(); }
   } catch (e){ /* offline for a moment; try again next round */ }
@@ -375,7 +402,12 @@ $('export').onclick = () => {
 };
 
 // ---------- controls
-$('who').addEventListener('change', e => { store.labeler = e.target.value.trim(); lsSet(); renderList(); renderGrid(); paintSel(); });
+$('who').addEventListener('input', e => { store.labeler = e.target.value.trim(); lsSet(); });
+$('who').addEventListener('change', () => { renderList(); renderGrid(); paintSel(); });
+// after a finer group is picked, give the keyboard back to the page so Enter / group keys work straight away
+$('g2').addEventListener('change', e => { e.target.blur(); updateHint(); });
+// Enter or Esc in a text field hands the keyboard back to the labeling keys
+for (const id of ['who', 'species', 'note']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape'){ e.preventDefault(); e.target.blur(); } });
 $('cfilter').onchange = renderList;
 $('tsize').oninput = e => document.documentElement.style.setProperty('--tile', e.target.value + 'px');
 $('trueSize').onchange = () => { renderGrid(); paintSel(); };
@@ -390,8 +422,11 @@ document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z'){ e.preventDefault(); return undo(); }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (!$('lb').hidden){ $('lb').hidden = true; return; }
-  const g = GROUPS.find(g => g.key === e.key); if (g){ e.preventDefault(); return apply(g.id); }
   const k = e.key.toLowerCase();
+  const g = GROUPS.find(g => g.key === k); if (g){ e.preventDefault(); return apply(g.id); }
+  if (e.key === 'Enter' && $('g2').value){ e.preventDefault(); return apply($('g2').value.split('|')[0]); }
+  if (k === 'f'){ e.preventDefault(); $('flag').checked = !$('flag').checked;
+    return setStatus(`Expert flag ${$('flag').checked ? 'on: it goes on the next images you label' : 'off'}.`, $('flag').checked ? 'ok' : ''); }
   if (k === 'a'){ e.preventDefault(); $('selAll').click(); }
   else if (k === 'u'){ e.preventDefault(); $('selUnl').click(); }
   else if (e.key === 'Escape'){ $('selNone').click(); }
@@ -407,7 +442,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
   if (!store.labeler){ const w = await api.whoami(); if (w) store.labeler = w; }
   $('who').value = store.labeler || '';
   await poll();
-  setStatus(GAS ? 'Connected to the shared sheet.' : 'Offline mode: labels are saved in this browser only. Export CSV when you finish.', GAS ? 'ok' : 'warn');
+  if (GAS){ setStatus(me() ? `Ready, ${me()}.` : 'Type your name at the top to start.', me() ? 'ok' : 'warn'); setSync('Connected to the shared sheet', 'ok'); }
+  else setStatus('Offline mode: labels are saved in this browser only. Export CSV when you finish.', 'warn');
   let start = null; try { start = parseInt(localStorage.getItem(LS + '-cur')); } catch {}
   const cnt = counts();
   const first = manifest.clusters.find(c => c.id === start) || manifest.clusters.find(c => (cnt[c.id] || 0) < c.n) || manifest.clusters[0];

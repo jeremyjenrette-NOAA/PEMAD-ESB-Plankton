@@ -35,6 +35,7 @@ are optional (fill them only when sure). Draft list, open to edits by Jordan and
 | Unsure organism | an organism, group unknown |
 | Not an organism | sends the object back to triage |
 | Organism needs box | an organism is present but small in the ROI or sharing it with other objects; to be boxed before grouping (added Nov 25, 2026) |
+| Stick-like | Bacillariophyta · Skeletonema · Proboscia (a thin, straight rod or stick whose group cannot be told from the image; added Dec 8, 2026; key S) |
 
 ## Change log
 

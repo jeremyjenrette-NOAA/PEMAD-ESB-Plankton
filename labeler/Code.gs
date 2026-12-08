@@ -82,19 +82,29 @@ function sheet_() {
   return sh;
 }
 
-/** Append label changes. Returns {epoch, last} as JSON text. */
-function saveLabels(rows) {
+// columns stored as plain text, so Sheets never turns an ID or a timestamp into a number or a date
+const TEXT_COLS = ['action', 'object_id', 'roi_id', 'cruise', 'group', 'group2', 'species', 'note', 'labeled_by',
+                   'changed_by', 'labeled_at', 'account'];
+
+/**
+ * Append label changes. Returns {epoch, last} as JSON text, plus stale: true (nothing written) when the page
+ * sends an epoch from before a reset, so labels made before a reset never leak into the new sheet.
+ */
+function saveLabels(rows, epoch) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     const sh = sheet_();
+    if (epoch && String(epoch) !== epoch_()) return JSON.stringify({epoch: epoch_(), last: sh.getLastRow() - 1, stale: true});
     if (rows && rows.length) {
       const acct = whoAmI();
       const vals = rows.map(r => [new Date(), String(r.action || 'label'), String(r.id || ''), String(r.roi || ''),
         String(r.cruise || ''), Number(r.cluster) || '', String(r.group || ''), String(r.group2 || ''),
         String(r.species || ''), String(r.note || ''), !!r.flag, String(r.labeler || ''), String(r.editor || ''),
         String(r.at || ''), acct]);
-      sh.getRange(sh.getLastRow() + 1, 1, vals.length, HEAD.length).setValues(vals);
+      const first = sh.getLastRow() + 1;
+      for (const name of TEXT_COLS) sh.getRange(first, HEAD.indexOf(name) + 1, vals.length, 1).setNumberFormat('@');
+      sh.getRange(first, 1, vals.length, HEAD.length).setValues(vals);
     }
     return JSON.stringify({epoch: epoch_(), last: sh.getLastRow() - 1});
   } finally {
@@ -104,7 +114,10 @@ function saveLabels(rows) {
 
 /** Label rows after row number `from` (0 = all), oldest first, as JSON text {epoch, last, rows}. */
 function getChanges(from) {
-  const sh = sheet_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  let sh;
+  try { sh = sheet_(); } finally { lock.releaseLock(); }  // sheet_() may create the sheet: never twice at once
   const last = sh.getLastRow() - 1;            // data rows (row 1 is the header)
   const start = Math.max(0, Number(from) || 0);
   const rows = [];
@@ -113,11 +126,14 @@ function getChanges(from) {
     for (const r of v) {
       rows.push({action: r[1], id: String(r[2]), roi: String(r[3]), cruise: String(r[4]), cluster: Number(r[5]) || 0,
         group: String(r[6] || ''), group2: String(r[7] || ''), species: String(r[8] || ''), note: String(r[9] || ''),
-        flag: r[10] === true, labeler: String(r[11] || ''), editor: String(r[12] || ''), at: String(r[13] || '')});
+        flag: r[10] === true, labeler: String(r[11] || ''), editor: String(r[12] || ''), at: atText_(r[13])});
     }
   }
   return JSON.stringify({epoch: epoch_(), last: Math.max(last, 0), rows: rows});
 }
+
+/** labeled_at as the ISO text the page wrote (older rows may have been turned into a Date by Sheets). */
+function atText_(v) { return v instanceof Date ? v.toISOString() : String(v || ''); }
 
 /**
  * Start labeling over. Run this from the Apps Script editor (select resetLabels, press Run).
