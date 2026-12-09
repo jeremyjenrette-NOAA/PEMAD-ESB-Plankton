@@ -83,6 +83,9 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
 .detail{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
 .detail select,.detail input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
 .detail input[type=text]{width:180px}
+.detail input[type=range]{width:110px;padding:0;vertical-align:middle}
+.detail output{font:12px var(--mono);color:var(--fg);display:inline-block;width:2.4em}
+.detail .lowc output{color:var(--warn);font-weight:600}
 .hint{font-size:12.5px;color:var(--muted)}
 .hint b{color:var(--fg)}
 .lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:grid;place-items:center;z-index:20}
@@ -141,6 +144,7 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
     <label>Finer group <select id="g2"><option value="">— (optional)</option></select></label>
     <label>Species / taxon <input id="species" type="text" placeholder="optional"></label>
     <label>Note <input id="note" type="text" placeholder="optional"></label>
+    <label id="confBox" title="How sure you are of the label you set next: 1 = sure (default), 0.5 = a coin flip between this and something else. [ and ] move it by 0.1."><kbd>[</kbd> Confidence <input id="conf" type="range" min="0" max="1" step="0.1" value="1"> <output id="confOut">1.0</output> <kbd>]</kbd></label>
     <label title="Ask an expert to look at these"><input id="flag" type="checkbox"> Expert flag <kbd>F</kbd></label>
     <label title="An organism is there but small or sharing the frame: box it in the detection phase"><input id="box" type="checkbox"> Needs box <kbd>B</kbd></label>
     <button class="btn ghost" id="clear" type="button">Remove my label (Del)</button>
@@ -233,10 +237,12 @@ const isDone = id => store.doneBy === 'me' ? !!mineOf(id) : labelsOf(id).length 
 
 function setStatus(t, cls){ const s = $('status'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); }
 function setSync(t, cls){ const s = $('sync'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); }
-const labelText = l => (G[l.group] ? G[l.group].name : l.group) + (l.group2 ? ' · ' + l.group2 : '') + (l.species ? ' · ' + l.species : '');
+const confOf = l => l.conf == null || l.conf === '' || isNaN(Number(l.conf)) ? 1 : Number(l.conf);   // older labels: 1
+const confText = l => confOf(l) < 1 ? ` (${confOf(l).toFixed(1)})` : '';
+const labelText = l => (G[l.group] ? G[l.group].name : l.group) + (l.group2 ? ' · ' + l.group2 : '') + (l.species ? ' · ' + l.species : '') + confText(l);
 const byText = l => isMine(l) ? 'you' : (l.labeler || '?');
 const byShort = l => isMine(l) ? 'you' : (l.labeler || '?').replace(/@.*/, '');   // emails without the domain
-const labelLine = l => `${byText(l)}: ${labelText(l)}` + (l.flag ? ' [expert flag]' : '') + (l.box ? ' [needs box]' : '') + (l.note ? ` (note: ${l.note})` : '');
+const labelLine = l => `${byText(l)}: ${labelText(l)}` + (confOf(l) < 1 ? ` [confidence ${confOf(l).toFixed(1)}]` : '') + (l.flag ? ' [expert flag]' : '') + (l.box ? ' [needs box]' : '') + (l.note ? ` (note: ${l.note})` : '');
 
 // ---------- apply rows to the local state (rows come from this browser or from the sheet)
 function applyRow(r){
@@ -375,7 +381,7 @@ function needName(){
 }
 // a row is the full new state of YOUR label on one object (group '' = you removed your label); others' labels are untouched
 function row(it, fields, action, cluster){
-  return {id: it.id, roi: it.roi, cruise: it.cruise, cluster: cluster ?? cur.id, group: '', group2: '', species: '', note: '', flag: false, box: false,
+  return {id: it.id, roi: it.roi, cruise: it.cruise, cluster: cluster ?? cur.id, group: '', group2: '', species: '', note: '', flag: false, box: false, conf: 1,
           ...fields, labeler: me(), editor: me(), action, at: new Date().toISOString()};
 }
 function commit(rows, undoable){
@@ -393,14 +399,14 @@ function apply(gid){
   if (!targets.length){ setStatus('Nothing to label: select images, or every image here is already labeled.', 'warn'); return; }
   const [sg, sx] = ($('g2').value || '|').split('|');
   if (sg && sg !== gid){ setStatus(`Finer group "${sx}" belongs to ${G[sg].name}, not ${G[gid].name}. Press Enter to use it, or set Finer group back to "—".`, 'warn'); return; }
-  const f = {group: gid, group2: sx || '', species: $('species').value.trim(), note: $('note').value.trim(), flag: $('flag').checked, box: $('box').checked};
+  const f = {group: gid, group2: sx || '', species: $('species').value.trim(), note: $('note').value.trim(), flag: $('flag').checked, box: $('box').checked, conf: Number($('conf').value)};
   const withOthers = targets.filter(it => othersOf(it.id).length).length;
   const differ = targets.filter(it => othersOf(it.id).some(l => l.group !== gid)).length;
   commit(targets.map(it => row(it, f, 'label')), true);
-  sel = new Set(); $('species').value = ''; $('note').value = ''; $('flag').checked = false; $('box').checked = false; $('g2').value = '';
+  sel = new Set(); $('species').value = ''; $('note').value = ''; $('flag').checked = false; $('box').checked = false; $('g2').value = ''; setConf(1);
   paintSel(); updateHint();
   const left = items.filter(it => !isDone(it.id)).length;
-  setStatus(`${targets.length} labeled as ${G[gid].name}${f.group2 ? ' · ' + f.group2 : ''}.` +
+  setStatus(`${targets.length} labeled as ${G[gid].name}${f.group2 ? ' · ' + f.group2 : ''}${f.conf < 1 ? ` (confidence ${f.conf.toFixed(1)})` : ''}.` +
     (withOthers ? ` ${withOthers} also have someone else's label (kept)` + (differ ? `; ${differ} disagree with yours (≠).` : '.') : '') +
     (left ? '' : ` Cluster ${cur.id} done; press N for the next one.`), differ ? 'warn' : 'ok');
 }
@@ -412,7 +418,7 @@ function toggleFlag(field, name){
     if (needName()) return;
     const on = !targets.every(it => mineOf(it.id)[field]);
     commit(targets.map(it => { const l = mineOf(it.id);
-      return row(it, {group: l.group, group2: l.group2, species: l.species, note: l.note, flag: !!l.flag, box: !!l.box, [field]: on}, 'flag', l.cluster); }), true);
+      return row(it, {group: l.group, group2: l.group2, species: l.species, note: l.note, flag: !!l.flag, box: !!l.box, conf: confOf(l), [field]: on}, 'flag', l.cluster); }), true);
     sel = new Set(); paintSel(); updateHint();
     return setStatus(`${name} ${on ? 'set on' : 'removed from'} your label on ${targets.length} image(s)` +
       (picked.length > targets.length ? `; ${picked.length - targets.length} you have not labeled were skipped` : '') + '. Ctrl+Z undoes it.', 'ok');
@@ -441,11 +447,16 @@ function undo(){
     const stillOurs = (!now && !ch.after.group) || (now && now.at === ch.after.at);
     if (!stillOurs){ skipped.push(ch.id); continue; }
     const it = {id: ch.id, roi: ch.after.roi, cruise: ch.after.cruise};
-    rows.push(ch.before ? row(it, {group: ch.before.group, group2: ch.before.group2, species: ch.before.species, note: ch.before.note, flag: ch.before.flag, box: !!ch.before.box}, 'undo', ch.after.cluster)
+    rows.push(ch.before ? row(it, {group: ch.before.group, group2: ch.before.group2, species: ch.before.species, note: ch.before.note, flag: ch.before.flag, box: !!ch.before.box, conf: confOf(ch.before)}, 'undo', ch.after.cluster)
                         : row(it, {}, 'undo', ch.after.cluster));
   }
   commit(rows, false);
   setStatus(`Undid ${rows.length} change(s)` + (skipped.length ? `; ${skipped.length} left alone because they changed since.` : '.'), 'ok');
+}
+// confidence for the next label (0-1, default 1); [ and ] step it by 0.1
+function setConf(v){
+  const x = Math.round(Math.max(0, Math.min(1, v)) * 10) / 10;
+  $('conf').value = x; $('confOut').textContent = x.toFixed(1); $('confBox').classList.toggle('lowc', x < 1);
 }
 function selectDisagree(){
   const d = items.filter(it => disagree(labelsOf(it.id)));
@@ -498,13 +509,14 @@ async function poll(){
 }
 
 // ---------- export: current shared labels, one row per person per image
+// confidence = the labeler's 0-1 confidence (1 for labels made before it existed);
 // n_labels = how many people labeled the image; groups_agree = false when their groups differ
 $('export').onclick = () => {
-  const rows = [['object_id','roi_id','cruise','cluster','group','group2','species','note','expert_flag','needs_box','labeled_by','last_changed_by','labeled_at','n_labels','groups_agree']];
+  const rows = [['object_id','roi_id','cruise','cluster','group','group2','species','note','expert_flag','needs_box','labeled_by','last_changed_by','labeled_at','confidence','n_labels','groups_agree']];
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   for (const id in store.labels){
     const ls = labelsOf(id), agree = !disagree(ls);
-    for (const r of ls) rows.push([r.id, r.roi, r.cruise, r.cluster, r.group, r.group2, r.species, r.note, r.flag, !!r.box, r.labeler, r.editor, r.at, ls.length, agree].map(q));
+    for (const r of ls) rows.push([r.id, r.roi, r.cruise, r.cluster, r.group, r.group2, r.species, r.note, r.flag, !!r.box, r.labeler, r.editor, r.at, confOf(r), ls.length, agree].map(q));
   }
   const blob = new Blob([rows.map(r => r.join(',')).join('\n')], {type: 'text/csv'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cpics_organism_groups.csv'; a.click();
@@ -518,6 +530,8 @@ $('g2').addEventListener('change', e => { e.target.blur(); updateHint(); });
 // Enter or Esc in a text field hands the keyboard back to the labeling keys
 for (const id of ['who', 'species', 'note']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape'){ e.preventDefault(); e.target.blur(); } });
 $('cfilter').onchange = renderList;
+$('conf').addEventListener('input', e => setConf(Number(e.target.value)));
+$('conf').addEventListener('change', e => e.target.blur());   // give the keyboard back to the labeling keys
 $('tsize').oninput = e => document.documentElement.style.setProperty('--tile', e.target.value + 'px');
 $('trueSize').onchange = () => { renderGrid(); paintSel(); };
 $('selAll').onclick = () => { sel = new Set(items.map(it => it.id)); paintSel(); updateHint(); };
@@ -538,6 +552,8 @@ document.addEventListener('keydown', e => {
   const g = GROUPS.find(g => g.key === k); if (g){ e.preventDefault(); return apply(g.id); }
   if (e.key === 'Enter' && $('g2').value){ e.preventDefault(); return apply($('g2').value.split('|')[0]); }
   if (k === 'f'){ e.preventDefault(); return toggleFlag('flag', 'Expert flag'); }
+  if (e.key === '[' || e.key === ']'){ e.preventDefault(); setConf(Number($('conf').value) + (e.key === ']' ? 0.1 : -0.1));
+    return setStatus(`Confidence for the next label: ${Number($('conf').value).toFixed(1)}.`, ''); }
   if (k === 'b'){ e.preventDefault(); return toggleFlag('box', 'Needs box'); }
   if (k === '0'){ e.preventDefault(); return setStatus('"Organism needs box" is now a flag: press B, then label the group as usual.', 'warn'); }
   if (k === 'a'){ e.preventDefault(); $('selAll').click(); }

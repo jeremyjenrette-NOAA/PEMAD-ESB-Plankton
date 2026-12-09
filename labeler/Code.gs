@@ -12,7 +12,7 @@ const CONFIG = {
   SHEET_ID: '',  // leave blank: a sheet "CPICS organism group labels" is created in your Drive on first use
 };
 const HEAD = ['saved_at', 'action', 'object_id', 'roi_id', 'cruise', 'cluster', 'group', 'group2', 'species',
-              'note', 'expert_flag', 'labeled_by', 'changed_by', 'labeled_at', 'account', 'needs_box'];
+              'note', 'expert_flag', 'labeled_by', 'changed_by', 'labeled_at', 'account', 'needs_box', 'confidence'];
 const SHEET = 'labels';
 
 function doGet() {
@@ -71,10 +71,12 @@ function sheet_() {
   const ss = book_();
   let sh = ss.getSheetByName(SHEET);
   if (sh && sh.getLastColumn() > 0) {
-    const have = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].join('|');
-    if (have === HEAD.slice(0, -1).join('|')) {
-      // v2 sheet without the needs_box column: add the column and keep every label
-      sh.getRange(1, HEAD.length).setValue(HEAD[HEAD.length - 1]);
+    const cols = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+    const have = cols.join('|');
+    if (cols.length < HEAD.length && have === HEAD.slice(0, cols.length).join('|')) {
+      // older v2 sheet without the newer columns (needs_box, confidence): add them and keep every label.
+      // Older rows have them blank: no needs-box flag, confidence 1.
+      sh.getRange(1, cols.length + 1, 1, HEAD.length - cols.length).setValues([HEAD.slice(cols.length)]);
     } else if (have !== HEAD.join('|')) {
       // a sheet from the first version of the labeler has different columns: archive it and start a new one
       archive_(ss, sh);
@@ -109,7 +111,7 @@ function saveLabels(rows, epoch) {
       const vals = rows.map(r => [new Date(), String(r.action || 'label'), String(r.id || ''), String(r.roi || ''),
         String(r.cruise || ''), Number(r.cluster) || '', String(r.group || ''), String(r.group2 || ''),
         String(r.species || ''), String(r.note || ''), !!r.flag, String(r.labeler || ''), String(r.editor || ''),
-        String(r.at || ''), acct, !!r.box]);
+        String(r.at || ''), acct, !!r.box, conf_(r.conf)]);
       const first = sh.getLastRow() + 1;
       for (const name of TEXT_COLS) sh.getRange(first, HEAD.indexOf(name) + 1, vals.length, 1).setNumberFormat('@');
       sh.getRange(first, 1, vals.length, HEAD.length).setValues(vals);
@@ -135,11 +137,14 @@ function getChanges(from) {
       rows.push({action: r[1], id: String(r[2]), roi: String(r[3]), cruise: String(r[4]), cluster: Number(r[5]) || 0,
         group: String(r[6] || ''), group2: String(r[7] || ''), species: String(r[8] || ''), note: String(r[9] || ''),
         flag: r[10] === true, labeler: String(r[11] || ''), editor: String(r[12] || ''), at: atText_(r[13]),
-        box: r[15] === true});
+        box: r[15] === true, conf: r[16] === '' || r[16] == null ? 1 : conf_(r[16])});
     }
   }
   return JSON.stringify({epoch: epoch_(), last: Math.max(last, 0), rows: rows});
 }
+
+/** Labeler's confidence, 0 to 1 (default 1 = sure). */
+function conf_(v) { const x = Number(v); return v === '' || v == null || isNaN(x) ? 1 : Math.max(0, Math.min(1, x)); }
 
 /** labeled_at as the ISO text the page wrote (older rows may have been turned into a Date by Sheets). */
 function atText_(v) { return v instanceof Date ? v.toISOString() : String(v || ''); }

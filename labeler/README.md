@@ -20,6 +20,10 @@ Data: the `labeler_data/` folder made by `scripts/organisms_workstation.sh`
 - Finer group, species and note (bottom bar) are applied to whatever you label next, then cleared. After picking
   a finer group, press **Enter** to label with it (its group is implied). Press **Enter** or **Esc** in a text box
   to get back to the labeling keys. The finer-group menu is sorted by group and shows each group's key.
+- **Confidence:** the slider in the bottom bar (0 to 1, default 1 = sure) goes on the next label you set, then
+  returns to 1. **[** and **]** move it by 0.1 without the mouse. A label below 1 shows its confidence after the
+  label text, e.g. "Crustacean · copepod (0.6)". To change the confidence of a label, set the slider and press the
+  group key again on those images. Labels made before this existed count as 1.
 - **Flags:** **F** = expert flag, **B** = needs box (an organism is there but small or sharing the frame, so it
   should be boxed in the detection phase). With labeled images selected, F or B switches the flag on those labels
   straight away; otherwise it is set for the next images you label. Flagged tiles show an "expert" or "box" badge.
@@ -88,7 +92,7 @@ tab is a log: one row per change (`action` = label, flag, remove or undo; `label
 `changed_by` = who made the change). The newest row per object **and labeler** is that person's current label; a
 blank `group` means they removed it. (Rows written before labels became per person may have a blank
 `labeled_by` on a removal; that removal cleared every label on the object, as it did then.) The CSV export has one
-row per person per image, plus `n_labels` (how many people labeled it) and `groups_agree`. Because the app runs as you, labelers do not need access to
+row per person per image, with `confidence` (0-1), plus `n_labels` (how many people labeled it) and `groups_agree`. After updating `Code.gs`, an existing sheet gets the new `confidence` column on first use (older rows stay blank and count as 1). Because the app runs as you, labelers do not need access to
 the Drive folder or the sheet. If the sheet cannot be reached, labels wait in the labeler's browser and are sent
 when it is back.
 
