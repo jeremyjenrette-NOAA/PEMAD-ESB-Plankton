@@ -1,8 +1,10 @@
 /**
  * CPICS organism-group labeler: Google Apps Script back end (v2: shared labels, undo, reset).
  * Serves Index.html, reads the image clusters from a Drive folder and keeps an append-only log of label changes
- * in a Google Sheet. The newest row per object is its current label (group blank = label removed), so nothing is
- * ever overwritten in the sheet and every change can be traced.
+ * in a Google Sheet. Each person keeps their own label on an object: the newest row per (object, labeled_by) is that
+ * person's current label (group blank = they removed it), so one person never overwrites another's label, nothing is
+ * ever overwritten in the sheet, and every change can be traced. The page does the merging; this file is unchanged
+ * by it.
  * Setup: see README.md. To start labeling over: run resetLabels() from the editor (it archives, never deletes).
  */
 const CONFIG = {

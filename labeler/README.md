@@ -26,12 +26,20 @@ Data: the `labeler_data/` folder made by `scripts/organisms_workstation.sh`
   (*Organism needs box* used to be group **0**; older labels with it still show as "Organism needs box (old label)".)
 - When a cluster is finished the **Next cluster** button turns green; press **N**.
 - **Undo:** Ctrl+Z (Cmd+Z) or the Undo button reverses your last action, as many steps back as you like within
-  the session. It leaves alone any image someone else has changed since.
-- **Remove a label:** select the images and press Del (or "Remove label").
-- **Labels are shared.** Everyone sees everyone's labels (the page checks for new ones every 20 s and whenever you
-  open a cluster); the tag above a label shows who set it, highlighted "you" for your own. Hover a tile to see
-  the full label, who set it and last changed it, its flags and note. Anyone can change any label: select it and press a
-  group key. The sheet keeps every change, so earlier labels can always be recovered.
+  the session.
+- **Remove your label:** select the images and press Del (or "Remove my label"). Other people's labels stay.
+- **Labels are per person.** Each person has their own label on an image; labeling an image someone else labeled
+  adds yours next to theirs and never replaces it. Pressing a group key on an image you already labeled changes
+  your label only, and F, B and Del likewise act on your own labels only. Everyone sees everyone's labels (the page
+  checks for new ones every 20 s and whenever you open a cluster): a tile shows one line per person, the name
+  (highlighted "you" for your own) and then the label; with more than three, hover for the rest. Hover a tile for
+  everyone's full label, flags and note.
+- **Disagreements:** a **≠** badge marks images whose labels from different people are in different groups. **D**
+  (or "Select disagreements") selects them in the current cluster; the cluster hint and the side panel count them.
+- **Done means labeled by** (side panel): *anyone* (default) splits the work, so an image counts as done once
+  anyone labels it. *me* is for independent second opinions: an image counts as done only once you label it, so
+  U, the no-selection group key, cluster progress and Next cluster all follow your own labels (other people's
+  labels still show).
 - Each tile shows its approximate length in the top-right corner (from the CPICS scale, 3.45 µm per pixel); hover
   or enlarge it for length × width. The sizes come from `python -m cpics.organisms sizes`.
 - Double-click an image to enlarge it. **A** select all, **U** select unlabeled, **Esc** clear, **N** next cluster.
@@ -76,9 +84,11 @@ One-time setup by Jeremy (~15 minutes):
    browser and on every label row.
 
 Labels go to a Google Sheet, "CPICS organism group labels", created in your Drive on first save. The `labels`
-tab is a log: one row per change (`action` = label, remove or undo; `labeled_by` = who the label is credited to;
-`changed_by` = who made the change). The newest row per object is its current label; a blank `group` means no
-label. Because the app runs as you, labelers do not need access to
+tab is a log: one row per change (`action` = label, flag, remove or undo; `labeled_by` = whose label it is;
+`changed_by` = who made the change). The newest row per object **and labeler** is that person's current label; a
+blank `group` means they removed it. (Rows written before labels became per person may have a blank
+`labeled_by` on a removal; that removal cleared every label on the object, as it did then.) The CSV export has one
+row per person per image, plus `n_labels` (how many people labeled it) and `groups_agree`. Because the app runs as you, labelers do not need access to
 the Drive folder or the sheet. If the sheet cannot be reached, labels wait in the labeler's browser and are sent
 when it is back.
 

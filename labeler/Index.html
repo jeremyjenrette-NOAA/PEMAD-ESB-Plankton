@@ -57,11 +57,14 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
 .tile img{width:100%;height:100%;object-fit:contain;display:block;image-rendering:auto}
 .tile.true img{object-fit:none}
 .tile.sel{border-color:var(--sel);box-shadow:0 0 0 2px var(--sel)}
-.tile .tag{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:stretch;text-align:left}
-.tile .lab{font:600 10.5px var(--body);color:#fff;padding:2px 4px;background:var(--gc,rgba(0,0,0,.55));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tile .by{align-self:flex-start;font:500 9.5px var(--body);color:#e8eef5;padding:0 4px;background:rgba(0,0,0,.6);border-radius:0 3px 0 0;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.tile.mine .by{background:var(--accent);color:var(--accent-ink)}
+.tile .tag{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:stretch;gap:1px;text-align:left}
+.tile .lr{display:flex;align-items:stretch;min-width:0}
+.tile .lab{flex:1;min-width:0;font:600 10.5px var(--body);color:#fff;padding:2px 4px;background:var(--gc,rgba(0,0,0,.55));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .by{flex:none;max-width:45%;font:500 9.5px var(--body);color:#e8eef5;padding:2px 4px;background:rgba(0,0,0,.7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center}
+.tile .by.me{background:var(--accent);color:var(--accent-ink)}
+.tile .more{font:500 9.5px var(--body);color:#e8eef5;background:rgba(0,0,0,.7);padding:0 4px}
 .tile:hover .lab,.tile:focus-visible .lab{white-space:normal;overflow:visible}  /* full label on hover */
+.tile .fl.dis{background:#ec7a52;color:#111}
 .tile .flags{position:absolute;top:3px;left:3px;display:flex;gap:3px;align-items:center}
 .tile .hum{width:8px;height:8px;border-radius:50%;background:#fff;opacity:.85}
 .tile .fl{font:600 9px var(--body);color:#111;background:#f0c040;border-radius:3px;padding:0 3px}
@@ -107,6 +110,9 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
       <label class="hint">Show
         <select id="cfilter"><option value="todo">Clusters not finished yet</option><option value="all">All clusters</option></select>
       </label>
+      <label class="hint" title="Anyone: an image counts as labeled once someone labels it (split the work). Me: only once you label it (independent second opinions; other people's labels still show).">Done means labeled by
+        <select id="doneBy"><option value="anyone">anyone (split the work)</option><option value="me">me (second opinion)</option></select>
+      </label>
     </div>
     <ul class="clist" id="clist"></ul>
   </aside>
@@ -119,12 +125,13 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
       <div class="tools">
         <button class="btn ghost" id="selAll" type="button">Select all (A)</button>
         <button class="btn ghost" id="selUnl" type="button">Select unlabeled (U)</button>
+        <button class="btn ghost" id="selDis" type="button" title="Images whose labels from different people disagree">Select disagreements (D)</button>
         <button class="btn ghost" id="selNone" type="button">Clear selection (Esc)</button>
         <label>Size <input id="tsize" type="range" min="80" max="220" value="120"></label>
         <label><input id="trueSize" type="checkbox"> actual pixels</label>
       </div>
     </div>
-    <div class="legend"><span><i></i>labeled organism by a person in an earlier round</span><span>Labels are shared: everyone sees and can change everyone's labels. A name under a label shows who set it.</span><span>Double-click an image to enlarge it.</span><span>Hover a group button for what it covers.</span></div>
+    <div class="legend"><span><i></i>labeled organism by a person in an earlier round</span><span>Each person has their own label on an image: labeling never replaces someone else's. Every label shows who set it (<b>you</b> highlighted); ≠ marks images where people disagree.</span><span>Double-click an image to enlarge it.</span><span>Hover a group button for what it covers.</span></div>
     <div class="grid" id="grid"><div class="empty">Loading clusters…</div></div>
   </main>
 </div>
@@ -136,7 +143,7 @@ main{padding:12px 16px 150px;display:grid;gap:12px;align-content:start}
     <label>Note <input id="note" type="text" placeholder="optional"></label>
     <label title="Ask an expert to look at these"><input id="flag" type="checkbox"> Expert flag <kbd>F</kbd></label>
     <label title="An organism is there but small or sharing the frame: box it in the detection phase"><input id="box" type="checkbox"> Needs box <kbd>B</kbd></label>
-    <button class="btn ghost" id="clear" type="button">Remove label (Del)</button>
+    <button class="btn ghost" id="clear" type="button">Remove my label (Del)</button>
     <button class="btn" id="next" type="button">Next cluster (N)</button>
   </div>
   <div class="hint" id="hint"></div>
@@ -180,8 +187,10 @@ const LS = 'cpics-orggroups-v2';
 const POLL_MS = 20000;
 
 /* ---------- storage
-   Shared mode (Apps Script): the Sheet is an append-only log; the newest row per object is the current label
-   (group '' = no label). Every browser polls for new rows, so everyone sees everyone's labels.
+   Shared mode (Apps Script): the Sheet is an append-only log. Each person has their own label on an object: the
+   newest row per (object, labeler) is that person's current label (group '' = they removed it), so one person's
+   label never replaces another's. Every browser polls for new rows, so everyone sees everyone's labels.
+   Rows from before multi-label (a removal with a blank labeler) cleared the whole object and still do.
    Offline mode: the same log kept in this browser. */
 function gas(fn, ...a){ return new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...a)); }
 const api = {
@@ -197,32 +206,56 @@ function lsSet(){ try { localStorage.setItem(LS, JSON.stringify(store)); } catch
 let manifest = null, cur = null, items = [], sel = new Set(), anchor = -1;
 const sugSrc = () => (manifest && manifest.suggestion_source) || 'BioCLIP';  // who made the suggestions (manifest.json)
 let store = lsGet();
-// labels: {objectId: rec} current shared state; pending: rows not yet sent; last: last sheet row seen; epoch: sheet generation
+// labels: {objectId: {labelerKey: rec}} current shared state, one label per person; pending: rows not yet sent;
+// last: last sheet row seen; epoch: sheet generation; doneBy: 'anyone' | 'me' (what counts as labeled for progress)
 store.labels = store.labels || {}; store.pending = store.pending || []; store.last = store.last || 0;
-let undoStack = [];                       // this session only: [{rows: [{id, before, after}]}]
+store.doneBy = store.doneBy === 'me' ? 'me' : 'anyone';
+const keyOf = name => String(name || '').trim().toLowerCase();   // one slot per person, whatever the capitals
+if (store.v !== 3){
+  // saved by the one-label-per-object version: {objectId: rec}. Offline, convert it; shared, re-read the sheet.
+  const old = store.labels; store.labels = {};
+  if (GAS) store.last = 0;
+  else for (const [id, r] of Object.entries(old)) if (r && r.group) store.labels[id] = {[keyOf(r.labeler)]: r};
+  store.v = 3;
+}
+let undoStack = [];                       // this session only: [{rows: [{id, before, after}]}] (your own labels)
 const me = () => (store.labeler || '').trim();
-const labelOf = id => { const r = store.labels[id]; return r && r.group ? r : null; };
+const myKey = () => keyOf(me());
+const isMine = l => !!myKey() && keyOf(l.labeler) === myKey();
+// every label on an object: yours first, then the others oldest first
+const labelsOf = id => Object.values(store.labels[id] || {}).filter(r => r.group)
+  .sort((a, b) => isMine(b) - isMine(a) || String(a.at).localeCompare(String(b.at)));
+const mineOf = id => { const r = (store.labels[id] || {})[myKey()]; return myKey() && r && r.group ? r : null; };
+const othersOf = id => labelsOf(id).filter(l => !isMine(l));
+const disagree = ls => new Set(ls.map(l => l.group)).size > 1;
+// "labeled" for progress, Select unlabeled and the no-selection default: by anyone, or (independent labeling) by you
+const isDone = id => store.doneBy === 'me' ? !!mineOf(id) : labelsOf(id).length > 0;
 
 function setStatus(t, cls){ const s = $('status'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); }
 function setSync(t, cls){ const s = $('sync'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); }
-const sameRec = (a, b) => (!a && !b) || (a && b && a.group === b.group && a.group2 === b.group2 && a.species === b.species &&
-  a.note === b.note && a.flag === b.flag && !!a.box === !!b.box && a.labeler === b.labeler && a.at === b.at);
 const labelText = l => (G[l.group] ? G[l.group].name : l.group) + (l.group2 ? ' · ' + l.group2 : '') + (l.species ? ' · ' + l.species : '');
-const byText = l => l.labeler && l.labeler === me() ? 'you' : (l.labeler || '?');
+const byText = l => isMine(l) ? 'you' : (l.labeler || '?');
+const byShort = l => isMine(l) ? 'you' : (l.labeler || '?').replace(/@.*/, '');   // emails without the domain
+const labelLine = l => `${byText(l)}: ${labelText(l)}` + (l.flag ? ' [expert flag]' : '') + (l.box ? ' [needs box]' : '') + (l.note ? ` (note: ${l.note})` : '');
 
 // ---------- apply rows to the local state (rows come from this browser or from the sheet)
 function applyRow(r){
   if (!r || !r.id) return;
-  if (r.group) store.labels[r.id] = r; else delete store.labels[r.id];
+  const k = keyOf(r.labeler);
+  if (!r.group && !k){ delete store.labels[r.id]; return; }   // pre-multi-label removal: cleared the whole object
+  const s = store.labels[r.id] || (store.labels[r.id] = {});
+  if (r.group) s[k] = r; else delete s[k];
+  if (!Object.keys(s).length) delete store.labels[r.id];
 }
-function counts(){ const c = {}; for (const r of Object.values(store.labels)) if (r.group) c[r.cluster] = (c[r.cluster] || 0) + 1; return c; }
+const clusterOf = id => { const s = store.labels[id]; const r = s && Object.values(s)[0]; return r ? r.cluster : null; };
+function counts(){ const c = {}; for (const id in store.labels) if (isDone(id)){ const k = clusterOf(id); c[k] = (c[k] || 0) + 1; } return c; }
 
 // ---------- cluster list
 function renderList(){
   if (!manifest) return;
   const ul = $('clist'); ul.textContent = '';
-  const f = $('cfilter').value, cnt = counts(); let doneC = 0, doneO = 0, mine = 0;
-  for (const r of Object.values(store.labels)) if (r.group && r.labeler === me()) mine++;
+  const f = $('cfilter').value, cnt = counts(); let doneC = 0, doneO = 0, mine = 0, multi = 0, dis = 0;
+  for (const id in store.labels){ const ls = labelsOf(id); if (mineOf(id)) mine++; if (ls.length > 1){ multi++; if (disagree(ls)) dis++; } }
   for (const c of manifest.clusters){
     const n = Math.min(cnt[c.id] || 0, c.n); if (n >= c.n) doneC++; doneO += n;
     if (f === 'todo' && n >= c.n && (!cur || c.id !== cur.id)) continue;
@@ -237,7 +270,9 @@ function renderList(){
     b.append(id, sg, pg, bar); b.onclick = () => openCluster(c.id); li.append(b); ul.append(li);
   }
   const tot = manifest.clusters.reduce((a, c) => a + c.n, 0);
-  $('overall').textContent = `Team: ${doneO.toLocaleString()} / ${tot.toLocaleString()} images · ${doneC}/${manifest.clusters.length} clusters done · ${me() || 'you'}: ${mine.toLocaleString()}`;
+  $('overall').textContent = (store.doneBy === 'me' ? `Labeled by you: ` : `Team: `) +
+    `${doneO.toLocaleString()} / ${tot.toLocaleString()} images · ${doneC}/${manifest.clusters.length} clusters done · ${me() || 'you'}: ${mine.toLocaleString()}` +
+    (multi ? ` · ${multi.toLocaleString()} with 2+ labels (${dis.toLocaleString()} disagree)` : '');
 }
 
 // ---------- grid
@@ -247,27 +282,33 @@ function renderGrid(){
   const trueSize = $('trueSize').checked;
   items.forEach((it, i) => {
     const b = document.createElement('button'); b.type = 'button';
-    const l = labelOf(it.id);
-    b.className = 'tile' + (sel.has(it.id) ? ' sel' : '') + (trueSize ? ' true' : '') + (l && l.labeler === me() ? ' mine' : '');
+    const ls = labelsOf(it.id), dis = disagree(ls);
+    b.className = 'tile' + (sel.has(it.id) ? ' sel' : '') + (trueSize ? ' true' : '') + (mineOf(it.id) ? ' mine' : '');
     b.setAttribute('aria-pressed', sel.has(it.id));
     const im = document.createElement('img'); im.src = it.img; im.alt = `ROI ${it.roi}`; im.loading = 'lazy'; b.append(im);
     const fl = document.createElement('span'); fl.className = 'flags';
     if (it.basis === 'human'){ const h = document.createElement('span'); h.className = 'hum'; fl.append(h); }
-    if (l && l.flag){ const x = document.createElement('span'); x.className = 'fl'; x.textContent = 'expert'; fl.append(x); }
-    if (l && l.box){ const x = document.createElement('span'); x.className = 'fl bx'; x.textContent = 'box'; fl.append(x); }
+    if (ls.some(l => l.flag)){ const x = document.createElement('span'); x.className = 'fl'; x.textContent = 'expert'; fl.append(x); }
+    if (ls.some(l => l.box)){ const x = document.createElement('span'); x.className = 'fl bx'; x.textContent = 'box'; fl.append(x); }
+    if (dis){ const x = document.createElement('span'); x.className = 'fl dis'; x.textContent = '≠'; fl.append(x); }
     b.append(fl);
     const cr = document.createElement('span'); cr.className = 'cr'; cr.textContent = cruiseShort(it.cruise); b.append(cr);
     if (it.len_um){ const sz = document.createElement('span'); sz.className = 'sz'; sz.textContent = sizeShort(it); b.append(sz); }
-    if (l){
+    if (ls.length){
+      // one line per person: who, then their label (full text on hover); at most 3 lines, then "+n more"
       const tag = document.createElement('span'); tag.className = 'tag';
-      const by = document.createElement('span'); by.className = 'by'; by.textContent = byText(l);
-      const s = document.createElement('span'); s.className = 'lab'; s.dataset.g = l.group; s.style.setProperty('--gc', `var(--g-${l.group})`); s.textContent = labelText(l);
-      tag.append(by, s); b.append(tag);
+      for (const l of ls.slice(0, ls.length > 3 ? 2 : 3)){
+        const lr = document.createElement('span'); lr.className = 'lr';
+        const by = document.createElement('span'); by.className = 'by' + (isMine(l) ? ' me' : ''); by.textContent = byShort(l);
+        const s = document.createElement('span'); s.className = 'lab'; s.dataset.g = l.group; s.style.setProperty('--gc', `var(--g-${l.group})`); s.textContent = labelText(l);
+        lr.append(by, s); tag.append(lr);
+      }
+      if (ls.length > 3){ const m = document.createElement('span'); m.className = 'more'; m.textContent = `+${ls.length - 2} more (hover)`; tag.append(m); }
+      b.append(tag);
     }
-    // hover text: the full label and who set it first, then the image details (the screening score it.p is left out: it only chose the pool)
+    // hover text: every person's full label, then the image details (the screening score it.p is left out: it only chose the pool)
     b.title = [
-      l ? `${labelText(l)}\nlabeled by ${byText(l)}` + (l.editor && l.editor !== l.labeler ? `, last changed by ${l.editor === me() ? 'you' : l.editor}` : '') +
-          (l.flag ? '\nexpert flag' : '') + (l.box ? '\nneeds box' : '') + (l.note ? `\nnote: ${l.note}` : '') : 'Unlabeled',
+      ls.length ? (dis ? 'Labels disagree\n' : '') + ls.map(labelLine).join('\n') : 'Unlabeled',
       `${it.roi} · ${it.w}×${it.h} px` + (it.len_um ? ` · ${sizeText(it)}` : '') + ` · ${cruiseName(it.cruise)}`,
       it.sug ? `suggested: ${(G[it.sug] || {}).name || it.sug}${it.sug2 ? ' (' + it.sug2 + ')' : ''}` + (it.sugc ? ` · closest examples: ${it.sugc}, ${Math.round(100 * it.sugv)}% of vote` : ' (BioCLIP)') : '',
     ].filter(Boolean).join('\n');
@@ -283,17 +324,19 @@ function clickTile(i, e){
 }
 function paintSel(){ document.querySelectorAll('#grid .tile').forEach((b, i) => { const on = !!items[i] && sel.has(items[i].id); b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }); }
 function updateHint(){
-  const n = sel.size, unl = items.filter(it => !labelOf(it.id)).length;
+  const n = sel.size, unl = items.filter(it => !isDone(it.id)).length, unlWord = store.doneBy === 'me' ? 'not labeled by you' : 'unlabeled';
+  const dis = items.filter(it => disagree(labelsOf(it.id))).length;
   const fg = $('g2').value ? $('g2').value.split('|') : null;
   const fine = fg ? ` Finer group <b>${fg[1]}</b> is set: press <b>Enter</b> (or ${G[fg[0]].key.toUpperCase()}) to use it.` : '';
-  $('hint').innerHTML = (n ? `<b>${n} selected.</b> Press a group key (1–9, S) to label them (this replaces any existing label), or <b>Del</b> to remove their labels.`
-    : unl ? `<b>Nothing selected:</b> a group key labels the <b>${unl} unlabeled</b> images in this cluster. Select the odd ones out first (click, Shift-click for a range). Made a mistake? <b>Ctrl+Z</b> undoes your last action.`
-    : `<b>This cluster is done.</b> Press <b>N</b> for the next one, or select images to change their labels.`) + fine;
+  $('hint').innerHTML = (n ? `<b>${n} selected.</b> Press a group key (1–9, S) to set <b>your</b> label on them (other people's labels stay), or <b>Del</b> to remove your labels.`
+    : unl ? `<b>Nothing selected:</b> a group key labels the <b>${unl} ${unlWord}</b> images in this cluster. Select the odd ones out first (click, Shift-click for a range). Made a mistake? <b>Ctrl+Z</b> undoes your last action.`
+    : `<b>This cluster is done.</b> Press <b>N</b> for the next one, or select images to add or change your labels.`) + fine +
+    (dis ? ` <b>${dis}</b> image(s) here have labels that disagree (≠): <b>D</b> selects them.` : '');
   $('undo').disabled = !undoStack.length;
   $('next').classList.toggle('go', !!cur && items.length > 0 && !unl);
 }
-function openLB(it){ const l = labelOf(it.id); $('lbImg').src = it.img; $('lbImg').style.width = Math.min(window.innerWidth * 0.9, it.w * Math.min(6, 600 / Math.max(it.w, it.h))) + 'px';
-  $('lbCap').textContent = `${it.roi} · ${it.w}×${it.h} px` + (it.len_um ? ` · ${sizeText(it)} (length × width)` : '') + ` · ${cruiseName(it.cruise)} · day ${it.day}` + (l ? ` · ${labelText(l)} (${byText(l)})` : '') + ' · click or any key to close'; $('lb').hidden = false; }
+function openLB(it){ const ls = labelsOf(it.id); $('lbImg').src = it.img; $('lbImg').style.width = Math.min(window.innerWidth * 0.9, it.w * Math.min(6, 600 / Math.max(it.w, it.h))) + 'px';
+  $('lbCap').textContent = `${it.roi} · ${it.w}×${it.h} px` + (it.len_um ? ` · ${sizeText(it)} (length × width)` : '') + ` · ${cruiseName(it.cruise)} · day ${it.day}` + (ls.length ? ' · ' + ls.map(l => `${byText(l)}: ${labelText(l)}`).join(' | ') : '') + ' · click or any key to close'; $('lb').hidden = false; }
 $('lb').onclick = () => { $('lb').hidden = true; };
 
 async function openCluster(cid){
@@ -330,14 +373,14 @@ function needName(){
   if (me()) return false;
   $('who').focus(); setStatus('Type your name first (top of the page), so your labels show who set them.', 'warn'); return true;
 }
-// a row is the full new state of one object (group '' = label removed)
+// a row is the full new state of YOUR label on one object (group '' = you removed your label); others' labels are untouched
 function row(it, fields, action, cluster){
   return {id: it.id, roi: it.roi, cruise: it.cruise, cluster: cluster ?? cur.id, group: '', group2: '', species: '', note: '', flag: false, box: false,
-          ...fields, labeler: fields.group ? (fields.labeler || me()) : '', editor: me(), action, at: new Date().toISOString()};
+          ...fields, labeler: me(), editor: me(), action, at: new Date().toISOString()};
 }
 function commit(rows, undoable){
   if (!rows.length) return;
-  const change = rows.map(r => ({id: r.id, before: store.labels[r.id] ? {...store.labels[r.id]} : null, after: r}));
+  const change = rows.map(r => { const b = mineOf(r.id); return {id: r.id, before: b ? {...b} : null, after: r}; });
   for (const r of rows) applyRow(r);
   store.pending.push(...rows); lsSet();
   if (undoable) undoStack.push({rows: change});
@@ -346,52 +389,68 @@ function commit(rows, undoable){
 }
 function apply(gid){
   if (needName() || !cur) return;
-  const targets = sel.size ? items.filter(it => sel.has(it.id)) : items.filter(it => !labelOf(it.id));
+  const targets = sel.size ? items.filter(it => sel.has(it.id)) : items.filter(it => !isDone(it.id));
   if (!targets.length){ setStatus('Nothing to label: select images, or every image here is already labeled.', 'warn'); return; }
   const [sg, sx] = ($('g2').value || '|').split('|');
   if (sg && sg !== gid){ setStatus(`Finer group "${sx}" belongs to ${G[sg].name}, not ${G[gid].name}. Press Enter to use it, or set Finer group back to "—".`, 'warn'); return; }
   const f = {group: gid, group2: sx || '', species: $('species').value.trim(), note: $('note').value.trim(), flag: $('flag').checked, box: $('box').checked};
+  const withOthers = targets.filter(it => othersOf(it.id).length).length;
+  const differ = targets.filter(it => othersOf(it.id).some(l => l.group !== gid)).length;
   commit(targets.map(it => row(it, f, 'label')), true);
   sel = new Set(); $('species').value = ''; $('note').value = ''; $('flag').checked = false; $('box').checked = false; $('g2').value = '';
   paintSel(); updateHint();
-  const left = items.filter(it => !labelOf(it.id)).length;
-  setStatus(`${targets.length} labeled as ${G[gid].name}${f.group2 ? ' · ' + f.group2 : ''}.` + (left ? '' : ` Cluster ${cur.id} done; press N for the next one.`), 'ok');
+  const left = items.filter(it => !isDone(it.id)).length;
+  setStatus(`${targets.length} labeled as ${G[gid].name}${f.group2 ? ' · ' + f.group2 : ''}.` +
+    (withOthers ? ` ${withOthers} also have someone else's label (kept)` + (differ ? `; ${differ} disagree with yours (≠).` : '.') : '') +
+    (left ? '' : ` Cluster ${cur.id} done; press N for the next one.`), differ ? 'warn' : 'ok');
 }
-// F / B: with labeled images selected, switch the flag on those labels now; otherwise set it for the next label
+// F / B: with images you labeled selected, switch the flag on your labels now; otherwise set it for the next label
 function toggleFlag(field, name){
-  const targets = items.filter(it => sel.has(it.id) && labelOf(it.id));
+  const picked = items.filter(it => sel.has(it.id));
+  const targets = picked.filter(it => mineOf(it.id));
   if (targets.length){
     if (needName()) return;
-    const on = !targets.every(it => labelOf(it.id)[field]);
-    commit(targets.map(it => { const l = labelOf(it.id);
-      return row(it, {group: l.group, group2: l.group2, species: l.species, note: l.note, flag: !!l.flag, box: !!l.box, labeler: l.labeler, [field]: on}, 'flag', l.cluster); }), true);
+    const on = !targets.every(it => mineOf(it.id)[field]);
+    commit(targets.map(it => { const l = mineOf(it.id);
+      return row(it, {group: l.group, group2: l.group2, species: l.species, note: l.note, flag: !!l.flag, box: !!l.box, [field]: on}, 'flag', l.cluster); }), true);
     sel = new Set(); paintSel(); updateHint();
-    return setStatus(`${name} ${on ? 'set on' : 'removed from'} ${targets.length} labeled image(s). Ctrl+Z undoes it.`, 'ok');
+    return setStatus(`${name} ${on ? 'set on' : 'removed from'} your label on ${targets.length} image(s)` +
+      (picked.length > targets.length ? `; ${picked.length - targets.length} you have not labeled were skipped` : '') + '. Ctrl+Z undoes it.', 'ok');
   }
   const cb = $(field); cb.checked = !cb.checked;
-  setStatus(`${name} ${cb.checked ? 'on: it goes on the next images you label' : 'off'}.`, cb.checked ? 'ok' : '');
+  setStatus(`${name} ${cb.checked ? 'on: it goes on the next images you label' : 'off'}.` +
+    (picked.length ? ' (Flags go on your own labels: press a group key to add yours to the selected images.)' : ''), cb.checked ? 'ok' : '');
 }
 function removeLabels(){
   if (needName() || !cur) return;
-  const targets = items.filter(it => sel.has(it.id) && labelOf(it.id));
-  if (!targets.length){ setStatus('Select labeled images first, then press Del to remove their labels.', 'warn'); return; }
-  commit(targets.map(it => row(it, {}, 'remove')), true);
-  sel = new Set(); paintSel(); updateHint(); setStatus(`Removed ${targets.length} label(s). Ctrl+Z puts them back.`, 'ok');
+  const picked = items.filter(it => sel.has(it.id));
+  const targets = picked.filter(it => mineOf(it.id));
+  if (!targets.length){
+    setStatus(picked.some(it => othersOf(it.id).length) ? 'Del removes only your own labels, and you have none on the selected images. Other people\'s labels stay.'
+      : 'Select images you labeled first, then press Del to remove your labels.', 'warn'); return; }
+  commit(targets.map(it => row(it, {}, 'remove', mineOf(it.id).cluster)), true);
+  sel = new Set(); paintSel(); updateHint();
+  setStatus(`Removed your label from ${targets.length} image(s)` + (picked.length > targets.length ? ` (${picked.length - targets.length} had none of yours)` : '') + '. Ctrl+Z puts them back.', 'ok');
 }
 function undo(){
   const last = undoStack.pop(); if (!last){ setStatus('Nothing to undo in this session.', 'warn'); return; }
-  // restore each object to what it was before, unless someone else has changed it since
+  // put each of your labels back to what it was, unless you changed it since in another tab
   const rows = [], skipped = [];
   for (const ch of last.rows){
-    const now = store.labels[ch.id] || null;
-    const stillOurs = (!now && !ch.after.group) || (now && now.at === ch.after.at && now.editor === ch.after.editor);
+    const now = mineOf(ch.id);
+    const stillOurs = (!now && !ch.after.group) || (now && now.at === ch.after.at);
     if (!stillOurs){ skipped.push(ch.id); continue; }
     const it = {id: ch.id, roi: ch.after.roi, cruise: ch.after.cruise};
-    rows.push(ch.before ? row(it, {group: ch.before.group, group2: ch.before.group2, species: ch.before.species, note: ch.before.note, flag: ch.before.flag, box: !!ch.before.box, labeler: ch.before.labeler}, 'undo', ch.after.cluster)
+    rows.push(ch.before ? row(it, {group: ch.before.group, group2: ch.before.group2, species: ch.before.species, note: ch.before.note, flag: ch.before.flag, box: !!ch.before.box}, 'undo', ch.after.cluster)
                         : row(it, {}, 'undo', ch.after.cluster));
   }
   commit(rows, false);
-  setStatus(`Undid ${rows.length} change(s)` + (skipped.length ? `; ${skipped.length} left alone because someone changed them since.` : '.'), 'ok');
+  setStatus(`Undid ${rows.length} change(s)` + (skipped.length ? `; ${skipped.length} left alone because they changed since.` : '.'), 'ok');
+}
+function selectDisagree(){
+  const d = items.filter(it => disagree(labelsOf(it.id)));
+  sel = new Set(d.map(it => it.id)); paintSel(); updateHint();
+  setStatus(d.length ? `${d.length} image(s) with labels that disagree selected. Hover one to see everyone's label; press a group key to set yours.` : 'No disagreements in this cluster.', d.length ? 'ok' : '');
 }
 
 // ---------- sync with the sheet
@@ -424,27 +483,36 @@ async function poll(){
     const res = await api.changes(store.last || 0);
     if (store.epoch && res.epoch !== store.epoch){ resetLocal(res.epoch); polling = false; return poll(); }
     store.epoch = res.epoch;
-    const pendingIds = new Set(store.pending.map(r => r.id));
+    // your unsent changes win over older copies of your own label coming back from the sheet
+    const pendingSlots = new Set(store.pending.map(r => r.id + '\n' + keyOf(r.labeler)));
     let changed = false;
-    for (const r of res.rows){ if (pendingIds.has(r.id)) continue; const before = store.labels[r.id]; applyRow(r); if (!sameRec(before, store.labels[r.id])) changed = true; }
+    for (const r of res.rows){
+      if (pendingSlots.has(r.id + '\n' + keyOf(r.labeler))) continue;
+      const before = JSON.stringify(store.labels[r.id] || null); applyRow(r);
+      if (before !== JSON.stringify(store.labels[r.id] || null)) changed = true;
+    }
     store.last = res.last; lsSet();
     if (changed){ renderGrid(); paintSel(); renderList(); updateHint(); }
   } catch (e){ /* offline for a moment; try again next round */ }
   polling = false;
 }
 
-// ---------- export: current shared labels
+// ---------- export: current shared labels, one row per person per image
+// n_labels = how many people labeled the image; groups_agree = false when their groups differ
 $('export').onclick = () => {
-  const rows = [['object_id','roi_id','cruise','cluster','group','group2','species','note','expert_flag','needs_box','labeled_by','last_changed_by','labeled_at']];
+  const rows = [['object_id','roi_id','cruise','cluster','group','group2','species','note','expert_flag','needs_box','labeled_by','last_changed_by','labeled_at','n_labels','groups_agree']];
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  for (const r of Object.values(store.labels)) if (r.group) rows.push([r.id, r.roi, r.cruise, r.cluster, r.group, r.group2, r.species, r.note, r.flag, !!r.box, r.labeler, r.editor, r.at].map(q));
+  for (const id in store.labels){
+    const ls = labelsOf(id), agree = !disagree(ls);
+    for (const r of ls) rows.push([r.id, r.roi, r.cruise, r.cluster, r.group, r.group2, r.species, r.note, r.flag, !!r.box, r.labeler, r.editor, r.at, ls.length, agree].map(q));
+  }
   const blob = new Blob([rows.map(r => r.join(',')).join('\n')], {type: 'text/csv'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cpics_organism_groups.csv'; a.click();
 };
 
 // ---------- controls
 $('who').addEventListener('input', e => { store.labeler = e.target.value.trim(); lsSet(); });
-$('who').addEventListener('change', () => { renderList(); renderGrid(); paintSel(); });
+$('who').addEventListener('change', () => { renderList(); renderGrid(); paintSel(); updateHint(); });  // 'you' and your labels follow the name
 // after a finer group is picked, give the keyboard back to the page so Enter / group keys work straight away
 $('g2').addEventListener('change', e => { e.target.blur(); updateHint(); });
 // Enter or Esc in a text field hands the keyboard back to the labeling keys
@@ -453,7 +521,10 @@ $('cfilter').onchange = renderList;
 $('tsize').oninput = e => document.documentElement.style.setProperty('--tile', e.target.value + 'px');
 $('trueSize').onchange = () => { renderGrid(); paintSel(); };
 $('selAll').onclick = () => { sel = new Set(items.map(it => it.id)); paintSel(); updateHint(); };
-$('selUnl').onclick = () => { sel = new Set(items.filter(it => !labelOf(it.id)).map(it => it.id)); paintSel(); updateHint(); };
+$('selUnl').onclick = () => { sel = new Set(items.filter(it => !isDone(it.id)).map(it => it.id)); paintSel(); updateHint(); };
+$('selDis').onclick = selectDisagree;
+$('doneBy').value = store.doneBy;
+$('doneBy').onchange = e => { store.doneBy = e.target.value; lsSet(); renderList(); renderGrid(); paintSel(); updateHint(); };
 $('selNone').onclick = () => { sel = new Set(); paintSel(); updateHint(); };
 $('next').onclick = nextCluster;
 $('undo').onclick = undo;
@@ -471,6 +542,7 @@ document.addEventListener('keydown', e => {
   if (k === '0'){ e.preventDefault(); return setStatus('"Organism needs box" is now a flag: press B, then label the group as usual.', 'warn'); }
   if (k === 'a'){ e.preventDefault(); $('selAll').click(); }
   else if (k === 'u'){ e.preventDefault(); $('selUnl').click(); }
+  else if (k === 'd'){ e.preventDefault(); selectDisagree(); }
   else if (e.key === 'Escape'){ $('selNone').click(); }
   else if (e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); removeLabels(); }
   else if (k === 'n'){ e.preventDefault(); nextCluster(); }
